@@ -122,7 +122,7 @@ export function buildLlmsTxt(input: SiteMetadataInput): string {
     'Qatalogue indexes primary QIST research publications to support transparent discovery across institutions, researchers, collaboration networks, statistical trends, and papers.',
     '',
     '- **Lists:** Institutions and researchers ranked and filtered by topic, subtopic, hardware platform, venue, year, region, and location, with expandable publication evidence.',
-    '- **Attribution models:** Adjusted Fractional, Fractional, Total, and None (alphabetical).',
+    '- **Attribution models:** Total, Fractional, Adjusted Fractional, and None (alphabetical).',
     '- **Collaboration networks:** Force-directed and world-map co-authorship and institutional graphs with PNG export.',
     '- **Statistical charts:** Cross-tabulations, time trends, histograms, scatter plots, and heat grids with evidence tables and CSV/PNG export.',
     '- **Paper search:** Hybrid SQLite FTS5 lexical matching and `Xenova/bge-small-en-v1.5` semantic similarity search.',
@@ -194,7 +194,7 @@ export function buildJsonLd(input: SiteMetadataInput): Record<string, unknown> {
     creator,
     featureList: [
       'Institution and researcher rankings with expandable publication evidence',
-      'Four attribution models: Adjusted Fractional, Fractional, Total, and None',
+      'Four attribution models: Total, Fractional, Adjusted Fractional, and None',
       'Interactive force-directed and world-map collaboration networks',
       'Statistical charts with evidence tables and CSV/PNG export',
       'Hybrid lexical and semantic QIST paper search',

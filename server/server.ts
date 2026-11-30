@@ -37,8 +37,8 @@ async function startServer() {
         if (!metaRes.ok) throw new Error(`Meta HTTP ${metaRes.status}`);
         const meta = (await metaRes.json()) as { year_min: number; year_max: number };
         await Promise.all([
-          fetch(`http://${warmupHost}:${PORT}/api/entries/institutions?start_year=${meta.year_min}&end_year=${meta.year_max}&metric_mode=adj_frac_count`).then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.arrayBuffer(); }),
-          fetch(`http://${warmupHost}:${PORT}/api/entries/researchers?start_year=${meta.year_min}&end_year=${meta.year_max}&metric_mode=frac_count`).then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.arrayBuffer(); }),
+          fetch(`http://${warmupHost}:${PORT}/api/entries/institutions?start_year=${meta.year_min}&end_year=${meta.year_max}&metric_mode=total_count`).then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.arrayBuffer(); }),
+          fetch(`http://${warmupHost}:${PORT}/api/entries/researchers?start_year=${meta.year_min}&end_year=${meta.year_max}&metric_mode=total_count`).then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.arrayBuffer(); }),
         ]);
         console.log('Cache warmed up!');
       } catch (err) {

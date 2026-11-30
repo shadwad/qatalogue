@@ -65,10 +65,10 @@ export function AttributionSection({
   }, [isDropdownOpen]);
 
   const metricOptions: { value: MetricMode; label: string }[] = [
-    { value: 'none', label: 'None' },
-    ...(viewMode !== 'researcher' ? [{ value: 'adj_frac_count' as const, label: 'Adjusted Fractional' }] : []),
-    { value: 'frac_count', label: 'Fractional' },
     { value: 'total_count', label: 'Total' },
+    { value: 'frac_count', label: 'Fractional' },
+    ...(viewMode !== 'researcher' ? [{ value: 'adj_frac_count' as const, label: 'Adjusted Fractional' }] : []),
+    { value: 'none', label: 'None' },
   ];
 
   const closeMenu = () => {
@@ -121,10 +121,10 @@ export function AttributionSection({
             hints={
               <>
                 <HelpHint inline label="About attribution models">
-                  <HintItem term="None">Alphabetical by default, with counts hidden</HintItem>
-                  {viewMode !== 'researcher' && <HintItem term="Adjusted Fractional (AF)">Credit split equally among a paper's authors, then among each author's institutions</HintItem>}
+                  <HintItem term="Total (T)">Full credit to every author and institution on a paper</HintItem>
                   <HintItem term="Fractional (F)">Credit split equally among a paper's authors</HintItem>
-                  <HintItem term="Total (T)" last>Full credit to every author and institution on a paper</HintItem>
+                  {viewMode !== 'researcher' && <HintItem term="Adjusted Fractional (AF)">Credit split equally among a paper's authors, then among each author's institutions</HintItem>}
+                  <HintItem term="None" last>Alphabetical by default, with counts hidden</HintItem>
                 </HelpHint>
                 {isNetwork && (
                   <HelpHint

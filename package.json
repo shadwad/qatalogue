@@ -1,7 +1,7 @@
 {
   "name": "qatalogue",
   "private": true,
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "An open bibliometric explorer for quantum information science and technology",
   "author": {
     "name": "Shadnan Azwad Khan",
@@ -59,7 +59,7 @@
     "d3-force": "^3.0.0",
     "d3-geo": "^3.1.1",
     "d3-geo-projection": "^4.0.0",
-    "d3-polygon": "^3.0.1",
+    "d3-polygon": "^3.0.2",
     "d3-selection": "^3.0.0",
     "d3-shape": "^3.2.0",
     "d3-zoom": "^3.0.0",
@@ -74,7 +74,7 @@
     "react-dom": "^19.0.1",
     "tailwindcss": "^4.1.14",
     "topojson-client": "^3.1.0",
-    "tsx": "^4.21.0",
+    "tsx": "^4.23.15",
     "typescript": "~5.8.2",
     "vite": "^6.4.3",
     "world-atlas": "^2.0.2"

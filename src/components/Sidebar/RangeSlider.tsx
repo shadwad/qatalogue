@@ -50,12 +50,19 @@ interface RangeSliderProps {
   onChange: (value: number) => void;
 }
 
+export function formatSliderValue(value: number, step: number): string {
+  const normalized = value === 0 ? 0 : value;
+  if (!Number.isFinite(step) || step <= 0) return normalized.toFixed(2);
+  const decimals = Number.isInteger(step) ? 0 : (step.toString().split('.')[1]?.length ?? 0);
+  return normalized.toFixed(Math.min(decimals, 2));
+}
+
 /** Name on the left, the value it sets on the right, the track's end values below. */
 export const RangeSlider: React.FC<RangeSliderProps> = ({ label, value, min = 0, max, step, onChange }) => (
   <SliderFrame
     label={label}
-    value={<span className={SLIDER_VALUE_CLASS}>{value.toFixed(2)}</span>}
-    ends={[min.toFixed(2), max.toFixed(2)]}
+    value={<span className={SLIDER_VALUE_CLASS}>{formatSliderValue(value, step)}</span>}
+    ends={[formatSliderValue(min, step), formatSliderValue(max, step)]}
   >
     <SliderInput min={min} max={max} step={step} value={value} onChange={e => onChange(parseFloat(e.target.value))} aria-label={label} />
   </SliderFrame>
