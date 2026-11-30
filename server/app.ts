@@ -19,6 +19,7 @@ import searchRouter from './routes/search';
 import topicsRouter from './routes/topics';
 import statsRouter from './routes/stats';
 import { checkDatabase } from './services/db';
+import { NOT_FOUND_HTML } from './services/notFoundPage';
 
 export interface AppOptions {
   dev?: boolean;
@@ -123,8 +124,13 @@ export async function createApp({ dev = false, port = 3000, mountExtras }: AppOp
         }
       },
     }));
-    app.get('*', (_req, res) => {
-      res.set('Cache-Control', 'no-cache').sendFile(path.join(distDirectory, 'index.html'));
+    // The explorer is one page: static serves it at / (and /index.html), and its state lives in the query string. Any
+    // other path is a 404, not a second copy of the page, so crawlers, scanners and browsers probing for files
+    // (apple-touch-icon.png and the like) get an honest status. A browser gets a short page; anything else, plain text.
+    app.get('*', (req, res) => {
+      res.set('Cache-Control', 'no-cache').status(404);
+      if (/\btext\/html\b/.test(req.get('accept') ?? '')) res.type('html').send(NOT_FOUND_HTML);
+      else res.type('text').send('Not found');
     });
   }
 

@@ -396,6 +396,27 @@ test('/api/meta reports generated_at matching DB mtime, placeholder authors are 
     const missingAsset = await request<string>('/assets/missing.js');
     assert.equal(missingAsset.status, 404);
 
+    // The explorer is one page. Its address, with or without a query, gets the shell; any other path is a 404.
+    for (const shellPath of ['/', '/?institution=1', '/index.html']) {
+      const shell = await request<string>(shellPath, { headers: { accept: 'text/html' } });
+      assert.equal(shell.status, 200, shellPath);
+      assert.ok(String(shell.body).includes('SPA_SHELL'), shellPath);
+      assert.equal(shell.headers.get('cache-control'), 'no-cache');
+    }
+    const unknownPage = await request<string>('/nope/deeper?x=1', { headers: { accept: 'text/html,application/xhtml+xml' } });
+    assert.equal(unknownPage.status, 404);
+    assert.match(unknownPage.headers.get('content-type') ?? '', /text\/html/);
+    assert.equal(unknownPage.headers.get('cache-control'), 'no-cache');
+    assert.ok(String(unknownPage.body).includes('Page not found'));
+    assert.ok(!String(unknownPage.body).includes('SPA_SHELL'));
+    assert.ok(!String(unknownPage.body).includes('nope'), 'the page does not repeat the requested path');
+    for (const probe of ['/apple-touch-icon.png', '/wp-login.php', '/.env']) {
+      const other = await request<string>(probe, { headers: { accept: 'image/avif,image/webp,*/*;q=0.8' } });
+      assert.equal(other.status, 404, probe);
+      assert.match(other.headers.get('content-type') ?? '', /text\/plain/);
+      assert.equal(other.body, 'Not found');
+    }
+
     const serverBundle = await request<string>('/server.cjs');
     assert.ok(!String(serverBundle.body).includes('SERVER_BUNDLE_SECRET'));
 
