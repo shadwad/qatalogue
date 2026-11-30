@@ -5,9 +5,9 @@ services:
       context: .
       target: runtime
       args:
-        SITE_URL: ${SITE_URL:-}
+        SITE_URL: ${SITE_URL:-https://qatalogue.org}
     ports:
-      - "${PORT:-3000}:3000"
+      - "127.0.0.1:${PORT:-3000}:3000"
     volumes:
       - ./data:/app/data:ro
       - ./public:/app/public:ro
