@@ -5,10 +5,8 @@ import { analyseGraph } from '../../src/components/Network/graph';
 import {
   focusedRegions,
   loadLand,
-  loadRegionsLand,
-  loadRegionsOutline,
   outsideRegionViews,
-  regionsOfLocations,
+  regionProjection,
 } from '../../src/components/Network/regions';
 import { buildNetworkLinks, buildNetworkNodes } from '../../src/components/Network/simulation';
 import {
@@ -113,27 +111,21 @@ test('region focus helpers resolve selected regions and out-of-frame points accu
     FR: { name: 'France', region: 'Europe' },
     JP: { name: 'Japan', region: 'Asia' },
     AU: { name: 'Australia', region: 'Oceania' },
-    AQ: { name: 'Antarctica', region: '' },
+    XZ: { name: 'Zeta Land', region: '' }, // a made-up location with no region
   };
   assert.deepEqual(focusedRegions([], mapping), []);
   assert.deepEqual(focusedRegions(['Germany', 'France', 'US'], mapping), ['Europe', 'North America']);
   assert.deepEqual(focusedRegions(['Germany', 'US', 'Japan', 'Australia'], mapping), []);
-  assert.deepEqual(focusedRegions(['Antarctica'], mapping), []);
-  assert.deepEqual(regionsOfLocations(['Antarctica', 'Germany', 'France'], mapping), ['Europe']);
+  assert.deepEqual(focusedRegions(['Zeta Land'], mapping), []);
   assert.equal(outsideRegionViews(['Europe'], [13, 52]), false);
   assert.equal(outsideRegionViews(['Europe'], [-71, 42]), true);
+  const proj = regionProjection(['Europe'], [[-100, -50], [100, 50]]);
+  const berlin = proj([13.4, 52.5]);
+  assert.ok(berlin && Math.abs(berlin[0]) <= 100 && Math.abs(berlin[1]) <= 50);
 });
 
-test('shared atlas loader serves world land and region geometry from countries-50m.json', async () => {
+test('land loader serves world physical coastline geometry', async () => {
   const land = await loadLand() as { type?: string; features?: unknown[] };
   assert.equal(land.type, 'FeatureCollection');
   assert.ok(Array.isArray(land.features) && land.features.length === 1);
-
-  const [outline, europe] = await Promise.all([
-    loadRegionsOutline(['Europe']),
-    loadRegionsLand(['Europe']),
-  ]);
-  assert.ok(outline.length > 50, `expected Europe outline coordinates, got ${outline.length}`);
-  assert.equal(europe.type, 'MultiPolygon');
-  assert.ok(europe.coordinates.length > 5);
 });

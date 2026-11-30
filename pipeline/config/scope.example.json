@@ -6,47 +6,57 @@
   "corpus_topics": [
     {
       "openalex_id": "T10020",
-      "name": "Quantum Information and Cryptography"
+      "name": "Quantum Information and Cryptography",
+      "match": "any"
     },
     {
       "openalex_id": "T10682",
-      "name": "Quantum Computing Algorithms and Architecture"
+      "name": "Quantum Computing Algorithms and Architecture",
+      "match": "any"
     },
     {
       "openalex_id": "T10622",
-      "name": "Quantum Mechanics and Applications"
+      "name": "Quantum Mechanics and Applications",
+      "match": "primary"
     },
     {
       "openalex_id": "T11414",
-      "name": "Quantum Optics and Atomic Interactions"
+      "name": "Quantum Optics and Atomic Interactions",
+      "match": "primary"
     },
     {
       "openalex_id": "T11804",
-      "name": "Quantum Many-Body Systems"
+      "name": "Quantum Many-Body Systems",
+      "match": "primary"
     },
     {
       "openalex_id": "T10425",
-      "name": "Cold Atom Physics and Bose-Einstein Condensates"
+      "name": "Cold Atom Physics and Bose-Einstein Condensates",
+      "match": "primary"
     },
     {
       "openalex_id": "T12612",
-      "name": "Strong Light-Matter Interactions"
+      "name": "Strong Light-Matter Interactions",
+      "match": "primary"
     },
     {
       "openalex_id": "T10022",
-      "name": "Semiconductor Quantum Structures and Devices"
+      "name": "Semiconductor Quantum Structures and Devices",
+      "match": "primary"
     }
   ],
   "venues": [
     {
       "openalex_id": "S4210195673",
       "name": "PRX Quantum",
-      "requires_topic_filter": true
+      "requires_topic_filter": false,
+      "doi_prefix": "10.1103"
     },
     {
       "openalex_id": "S4210226432",
       "name": "Quantum",
-      "requires_topic_filter": true
+      "requires_topic_filter": false,
+      "doi_prefix": "10.22331"
     }
   ]
 }

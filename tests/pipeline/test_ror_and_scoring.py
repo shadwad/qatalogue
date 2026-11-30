@@ -13,11 +13,12 @@ import networkx as nx
 import _env
 
 _env.init()
-from pipeline.clients.ror_client import bare_ror_id, extract_ror_coords, extract_ror_country
+from pipeline.clients.ror_client import bare_ror_id, extract_ror_coords, extract_ror_location
 from pipeline.core import audit
 from pipeline.core.author import AuthorRecord
+from pipeline.core.publish import compact_database
 from pipeline.db.connection import SERVE_TMP_PATH, get_staging_connection
-from pipeline.scripts import build_default_summary, finalize_build
+from pipeline.scripts import build_default_summary
 from pipeline.stages import ror_gravity
 from pipeline.stages.apply_merges import apply_author_merges, apply_inst_merges
 from pipeline.stages.pairwise_scoring import _score_pair, apply_scored_merges
@@ -25,7 +26,7 @@ import test_credit
 
 
 class RorClientAndScoringTests(unittest.TestCase):
-    def test_ror_id_country_and_coords_parsing(self):
+    def test_ror_id_location_and_coords_parsing(self):
         self.assertEqual(bare_ror_id(" https://ror.org/04eswfz98/ "), "04eswfz98")
         self.assertEqual(bare_ror_id("04eswfz98"), "04eswfz98")
         self.assertIsNone(bare_ror_id("https://ror.org/"))
@@ -33,9 +34,9 @@ class RorClientAndScoringTests(unittest.TestCase):
 
         v2 = {"locations": [{"geonames_details": {"country_code": "CH", "lat": 47.37, "lng": 8.54, "name": "Zurich"}}]}
         v1 = {"country": {"country_code": "US"}, "addresses": [{"lat": 42.36, "lng": -71.09, "city": "Cambridge"}]}
-        self.assertEqual(extract_ror_country(v2), "CH")
-        self.assertEqual(extract_ror_country(v1), "US")
-        self.assertIsNone(extract_ror_country({"locations": []}))
+        self.assertEqual(extract_ror_location(v2), "CH")
+        self.assertEqual(extract_ror_location(v1), "US")
+        self.assertIsNone(extract_ror_location({"locations": []}))
         self.assertEqual(extract_ror_coords(v2), (47.37, 8.54, "Zurich"))
         self.assertEqual(extract_ror_coords(v1), (42.36, -71.09, "Cambridge"))
         self.assertIsNone(extract_ror_coords({}))
@@ -63,16 +64,19 @@ class RorClientAndScoringTests(unittest.TestCase):
                 for r in db.execute("SELECT type, name FROM sqlite_master")
             }
             self.assertNotIn(("table", "papers_fts"), objects)
+            for dropped_table in ("paper_venues", "paper_subtopics", "venue_dimension"):
+                self.assertNotIn(("table", dropped_table), objects, f"unused table {dropped_table} still exists")
             for idx in (
                 "idx_author_inst_inst_year_author",
                 "idx_paper_facts_venue_year",
                 "idx_paper_topics_topic",
-                "idx_paper_venues_venue",
-                "idx_authors_author_id",
-                "idx_institutions_inst_id",
+                "idx_author_inst_location",
             ):
                 self.assertIn(("index", idx), objects, f"missing expected index {idx}")
             for dropped in (
+                "idx_paper_venues_venue",
+                "idx_authors_author_id",
+                "idx_institutions_inst_id",
                 "idx_author_paper_author",
                 "idx_author_inst_author",
                 "idx_author_inst_institution",
@@ -87,11 +91,12 @@ class RorClientAndScoringTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="qatalogue-analyze-") as td:
             copy_db = Path(td) / "serve.db.tmp"
             shutil.copy2(SERVE_TMP_PATH, copy_db)
-            finalize_build.leave_wal_mode(str(copy_db))
+            compact_database(str(copy_db))
             conn = sqlite3.connect(copy_db)
             try:
                 stat_rows = conn.execute("SELECT COUNT(*) FROM sqlite_stat1").fetchone()[0]
                 self.assertGreater(stat_rows, 0)
+                self.assertEqual(conn.execute("PRAGMA page_size").fetchone()[0], 8192)
             finally:
                 conn.close()
 

@@ -101,8 +101,8 @@ export default defineConfig(({ mode }) => {
     build: {
       outDir: 'dist/client',
       emptyOutDir: true,
-      // world-atlas/countries-50m.json (~756 kB raw) is lazy-loaded only for Map view.
-      chunkSizeWarningLimit: 800,
+      // The 50m world-atlas land topology (~545 kB raw) is lazy-loaded only for Map view.
+      chunkSizeWarningLimit: 600,
     },
     // App version and optional site config constants.
     define: {

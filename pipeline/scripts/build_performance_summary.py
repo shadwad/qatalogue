@@ -1,24 +1,29 @@
 #!/usr/bin/env python3
 """
 Builds the read-optimised tables the list routes use, from the facts build_canonical_facts.py wrote: per entity and
-year (performance_summary), per entity, year and topic, venue or location (performance_summary_dimensions), who
-contributed (performance_summary_contributors), the venue and location lookups, and the name search tables.
+year (performance_summary), per entity, year and topic or venue (performance_summary_dimensions), who
+contributed (performance_summary_contributors), the location lookup, and the served schema version. The search tables
+(names and papers) are build_search_index.py's.
 """
 import gc
-import sqlite3
 
 import polars as pl
 
 from pipeline.core import credit
 from pipeline.core.locations import load_location_mapping
 from pipeline.core.logger import setup_pipeline_logger
-from pipeline.core.scope import load_scope
-from pipeline.db.connection import STAGING_DB_PATH, open_build, open_readonly
+from pipeline.db.connection import open_build
 
 logger = setup_pipeline_logger("build_summary", "build_summary.log")
 
-SUMMARY_COLUMNS = ["entity_type", "entity_id", "year", "total_fractional_score", "fractional_count", "paper_count",
-                   "faculty_count", "latest_affiliation", "location_code"]
+# The layout of serve.db the server expects (server/services/schemaVersion.ts: SCHEMA_VERSION); raise both together.
+SCHEMA_VERSION = 3
+
+SUMMARY_COLUMNS = [
+    "entity_type", "entity_id", "year", "total_fractional_score", "fractional_count", "paper_count",
+    "faculty_count", "latest_affiliation", "location_code",
+    "named_total_fractional_score", "named_fractional_count", "named_paper_count",
+]
 
 # Dropped first, so this step can be run again on its own (make performance) on the same build database.
 SCHEMA = """
@@ -26,39 +31,35 @@ SCHEMA = """
     DROP TABLE IF EXISTS performance_summary_meta;
     DROP TABLE IF EXISTS performance_summary_dimensions;
     DROP TABLE IF EXISTS performance_summary_contributors;
-    DROP TABLE IF EXISTS venue_dimension;
     DROP TABLE IF EXISTS location_dimension;
-    DROP TABLE IF EXISTS authors_fts;
-    DROP TABLE IF EXISTS institutions_fts;
     CREATE TABLE performance_summary (
       entity_type TEXT NOT NULL, entity_id TEXT NOT NULL, year INTEGER NOT NULL, total_fractional_score REAL NOT NULL,
       fractional_count REAL NOT NULL, paper_count INTEGER NOT NULL, faculty_count INTEGER NOT NULL,
       latest_affiliation TEXT, location_code TEXT,
+      named_total_fractional_score REAL NOT NULL DEFAULT 0.0,
+      named_fractional_count REAL NOT NULL DEFAULT 0.0,
+      named_paper_count INTEGER NOT NULL DEFAULT 0,
       PRIMARY KEY (entity_type, entity_id, year)
-    );
-    CREATE TABLE performance_summary_meta (
-      papers_count INTEGER NOT NULL, authorships_count INTEGER NOT NULL, data_revision INTEGER NOT NULL DEFAULT 0
-    );
+    ) WITHOUT ROWID;
+    CREATE TABLE performance_summary_meta (schema_version INTEGER NOT NULL);
     CREATE TABLE performance_summary_dimensions (
-      entity_type TEXT NOT NULL, entity_id TEXT NOT NULL, year INTEGER NOT NULL, dimension_type TEXT NOT NULL,
-      dimension_value TEXT NOT NULL, total_count INTEGER NOT NULL, fractional_count REAL NOT NULL,
-      adjusted_fractional_count REAL NOT NULL, paper_count INTEGER NOT NULL, faculty_count INTEGER NOT NULL,
-      PRIMARY KEY (entity_type, entity_id, year, dimension_type, dimension_value)
-    );
+      entity_type TEXT NOT NULL, dimension_type TEXT NOT NULL, dimension_value TEXT NOT NULL,
+      year INTEGER NOT NULL, entity_id TEXT NOT NULL,
+      fractional_count REAL NOT NULL, adjusted_fractional_count REAL NOT NULL, paper_count INTEGER NOT NULL,
+      named_fractional_count REAL NOT NULL DEFAULT 0.0,
+      named_adjusted_fractional_count REAL NOT NULL DEFAULT 0.0,
+      named_paper_count INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (entity_type, dimension_type, dimension_value, year, entity_id)
+    ) WITHOUT ROWID;
     CREATE TABLE performance_summary_contributors (
       entity_type TEXT NOT NULL, entity_id TEXT NOT NULL, year INTEGER NOT NULL, author_id TEXT NOT NULL,
       PRIMARY KEY (entity_type, entity_id, year, author_id)
-    );
-    CREATE TABLE venue_dimension (venue_id TEXT PRIMARY KEY, name TEXT NOT NULL);
+    ) WITHOUT ROWID;
     CREATE TABLE location_dimension (location_code TEXT PRIMARY KEY, name TEXT NOT NULL, region TEXT);
-    CREATE VIRTUAL TABLE authors_fts USING fts5(author_id UNINDEXED, name, orcid, tokenize='trigram');
-    CREATE VIRTUAL TABLE institutions_fts USING fts5(inst_id UNINDEXED, display_name, ror, location_code, tokenize='trigram');
 """
 
 INDEXES = """
     CREATE INDEX idx_perf_summary_inst_year ON performance_summary(entity_type, year, total_fractional_score DESC);
-    CREATE INDEX idx_perf_summary_dimensions_filter
-      ON performance_summary_dimensions(entity_type, dimension_type, dimension_value, year);
 """
 
 
@@ -67,10 +68,7 @@ def load_facts(conn):
     placeholder authors, whose credit counts for institutions but who are not researchers), researcher rows (one per
     researcher and paper, placeholders left out), the institutions and the paper topics."""
     text = pl.Utf8
-    try:
-        placeholder_ids = [r[0] for r in conn.execute("SELECT author_id FROM authors WHERE is_placeholder = 1")]
-    except sqlite3.OperationalError:
-        placeholder_ids = []
+    placeholder_ids = [r[0] for r in conn.execute("SELECT author_id FROM authors WHERE is_placeholder = 1")]
     logger.info(f"Excluding {len(placeholder_ids)} placeholder authors from researcher outputs")
     institution_facts = pl.read_database(
         """SELECT author_id, institution_id, paper_id, year, venue_id, location_code, canonical_author_count,
@@ -105,116 +103,103 @@ def summary(institution_facts, researcher_facts, institutions, shown) -> pl.Data
             total_fractional_score=pl.col("adjusted_fractional_share").sum(),
             fractional_count=pl.col("fractional_share").sum(),
             paper_count=pl.col("paper_id").n_unique(),
-            faculty_count=NAMED_FACULTY)
+            faculty_count=NAMED_FACULTY,
+            named_total_fractional_score=pl.col("adjusted_fractional_share").filter(pl.col("is_named")).sum().fill_null(0.0),
+            named_fractional_count=pl.col("fractional_share").filter(pl.col("is_named")).sum().fill_null(0.0),
+            named_paper_count=pl.col("paper_id").filter(pl.col("is_named")).n_unique())
         .join(institutions, left_on="institution_id", right_on="inst_id", how="left")
         .select(pl.lit("institution").alias("entity_type"), pl.col("institution_id").alias("entity_id"), "year",
                 "total_fractional_score", "fractional_count", "paper_count", "faculty_count",
-                pl.lit(None).cast(pl.Utf8).alias("latest_affiliation"), pl.col("inst_location_code").alias("location_code")))
+                pl.lit(None).cast(pl.Utf8).alias("latest_affiliation"), pl.col("inst_location_code").alias("location_code"),
+                "named_total_fractional_score", "named_fractional_count", "named_paper_count"))
     per_researcher = (researcher_facts.group_by(["author_id", "year"]).agg(
             total_fractional_score=pl.col("fractional_share").sum(),
             fractional_count=pl.col("fractional_share").sum(),
             paper_count=pl.col("paper_id").n_unique(),
             faculty_count=pl.lit(1, dtype=pl.UInt32))
+        .with_columns(
+            named_total_fractional_score=pl.col("total_fractional_score"),
+            named_fractional_count=pl.col("fractional_count"),
+            named_paper_count=pl.col("paper_count"))
         .join(shown, on=["author_id", "year"], how="left")
         .select(pl.lit("researcher").alias("entity_type"), pl.col("author_id").alias("entity_id"), *SUMMARY_COLUMNS[2:]))
     return pl.concat([per_institution, per_researcher], how="vertical").sort(["entity_type", "entity_id", "year"])
 
 
-def contributors(institution_facts, researcher_facts) -> pl.DataFrame:
-    """performance_summary_contributors: the named researchers behind each institution-year, and each researcher-year."""
-    per_institution = institution_facts.filter(pl.col("is_named")).select(
-        pl.lit("institution").alias("entity_type"), pl.col("institution_id").alias("entity_id"), "year", "author_id")
-    per_researcher = researcher_facts.select(
-        pl.lit("researcher").alias("entity_type"), pl.col("author_id").alias("entity_id"), "year", "author_id")
-    return (pl.concat([per_institution, per_researcher], how="vertical").unique()
+def contributors(institution_facts, researcher_facts=None) -> pl.DataFrame:
+    """performance_summary_contributors: the named researchers behind each institution-year
+    (only entity_type = 'institution' is queried by the server and default-summary builder)."""
+    return (institution_facts.filter(pl.col("is_named")).select(
+                pl.lit("institution").alias("entity_type"), pl.col("institution_id").alias("entity_id"), "year", "author_id")
+            .unique()
             .sort(["entity_type", "entity_id", "year", "author_id"]))
 
 
 def dimensions(institution_facts, researcher_facts, paper_topics) -> pl.DataFrame:
-    """performance_summary_dimensions: each entity's counts per topic, venue and location."""
+    """performance_summary_dimensions: each entity's counts per topic and venue (the two dimensions
+    entryLists.ts queries; location filters use performance_summary or fact tables directly)."""
     def with_value(facts, column):
         return facts.filter(pl.col(column).is_not_null() & (pl.col(column) != ""))
-    institution_location = institution_facts.with_columns(cc=pl.col("location_code").fill_null(""))
-    # A researcher counts once per paper and location, even with two institutions in that location.
-    researcher_location = (institution_facts.filter(pl.col("is_named")).with_columns(cc=pl.col("location_code").fill_null(""))
-                          .filter(pl.col("cc") != "").unique(["author_id", "paper_id", "cc"], keep="first", maintain_order=True))
     parts = [
         credit.institution_dimension(with_value(institution_facts.join(paper_topics, on="paper_id"), "topic_id"),
-                                     "topic", "topic_id", NAMED_FACULTY),
+                                     "topic", "topic_id"),
         credit.researcher_dimension(with_value(researcher_facts.join(paper_topics, on="paper_id"), "topic_id"),
                                     "topic", "topic_id"),
-        credit.institution_dimension(with_value(institution_facts, "venue_id"), "venue", "venue_id", NAMED_FACULTY),
+        credit.institution_dimension(with_value(institution_facts, "venue_id"), "venue", "venue_id"),
         credit.researcher_dimension(with_value(researcher_facts, "venue_id"), "venue", "venue_id"),
-        credit.institution_dimension(institution_location.filter(pl.col("cc") != ""), "location", "cc", NAMED_FACULTY),
-        credit.researcher_dimension(researcher_location, "location", "cc"),
     ]
     return (pl.concat(parts, how="vertical")
-            .sort(["entity_type", "entity_id", "year", "dimension_type", "dimension_value"]))
+            .sort(["entity_type", "dimension_type", "dimension_value", "year", "entity_id"]))
 
 
 def write_lookups(serve_conn) -> None:
-    """The venue and location lookups: the venues of the scope, the locations of public/config/location_mapping.json."""
-    serve_conn.executemany('INSERT INTO venue_dimension VALUES (?, ?)', [(v.openalex_id, v.name) for v in load_scope().venues])
+    """The location lookup: public/config/location_mapping.json."""
     mapping = load_location_mapping(prefer_staged=True)  # stops the build, naming the fix, if `make locations` has not run
     serve_conn.executemany('INSERT INTO location_dimension VALUES (?, ?, ?)',
                            [(code, d.get('name', code), d.get('region', 'Global')) for code, d in sorted(mapping.items())])
 
 
-def write_meta_and_search(serve_conn) -> None:
-    """performance_summary_meta (staging's counts and data revision) and the name search tables."""
-    with open_readonly(STAGING_DB_PATH) as staging:
-        papers_count = staging.execute("SELECT COUNT(*) FROM papers").fetchone()[0]
-        authorships_count = staging.execute("SELECT COUNT(*) FROM authorships").fetchone()[0]
-        row = staging.execute("SELECT revision FROM data_revision WHERE id = 1").fetchone()
-    authors = serve_conn.execute(
-        "SELECT author_id, name, orcid FROM authors WHERE is_placeholder = 0 AND name IS NOT NULL ORDER BY author_id"
-    ).fetchall()
-    institutions = serve_conn.execute(
-        "SELECT inst_id, display_name, ror, location_code FROM institutions ORDER BY inst_id"
-    ).fetchall()
-    serve_conn.execute("INSERT INTO performance_summary_meta VALUES (?, ?, ?)",
-                       (papers_count, authorships_count, row[0] if row else 0))
-    serve_conn.executemany("INSERT INTO authors_fts(author_id, name, orcid) VALUES (?, ?, ?)", authors)
-    serve_conn.executemany("INSERT INTO institutions_fts(inst_id, display_name, ror, location_code) VALUES (?, ?, ?, ?)",
-                           institutions)
-    serve_conn.executescript("""
-        INSERT INTO authors_fts(authors_fts) VALUES ('optimize');
-        INSERT INTO institutions_fts(institutions_fts) VALUES ('optimize');
-    """)
+def write_meta(serve_conn) -> None:
+    """performance_summary_meta: the served schema version."""
+    serve_conn.execute("INSERT INTO performance_summary_meta (schema_version) VALUES (?)", (SCHEMA_VERSION,))
 
 
 def main() -> None:
     with open_build() as conn:
-        conn.execute("PRAGMA journal_mode=WAL")
         logger.info("Loading facts...")
         institution_facts, researcher_facts, institutions, paper_topics = load_facts(conn)
         shown = pl.DataFrame(
             [(a, y, name, location) for a, y, _inst, name, location in
-             conn.execute(credit.shown_affiliations_sql(per_year=True))],
+             conn.execute(credit.shown_affiliations_sql(per_year=True, use_pub_date=True))],
             schema={"author_id": pl.Utf8, "year": pl.Int64, "latest_affiliation": pl.Utf8, "location_code": pl.Utf8},
             orient="row")
 
         logger.info("Computing summaries...")
         per_year = summary(institution_facts, researcher_facts, institutions, shown)
-        who = contributors(institution_facts, researcher_facts)
+        who = contributors(institution_facts)
         by_dimension = dimensions(institution_facts, researcher_facts, paper_topics)
         del institution_facts, researcher_facts, shown
 
         logger.info("Writing...")
         conn.executescript(SCHEMA)
-        conn.executemany("INSERT INTO performance_summary VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", per_year.iter_rows())
+        conn.executemany(
+            "INSERT INTO performance_summary VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            per_year.iter_rows(),
+        )
         conn.executemany("INSERT INTO performance_summary_contributors VALUES (?, ?, ?, ?)", who.iter_rows())
-        conn.executemany("INSERT INTO performance_summary_dimensions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                         by_dimension.iter_rows())
+        conn.executemany(
+            "INSERT INTO performance_summary_dimensions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            by_dimension.iter_rows(),
+        )
         write_lookups(conn)
+        write_meta(conn)
         conn.commit()
         del per_year, who, by_dimension
-        gc.collect()  # free polars memory before SQLite sorts the indexes and builds the search tables
+        gc.collect()  # free polars memory before SQLite sorts the indexes
 
-        logger.info("Creating indexes and search tables...")
-        write_meta_and_search(conn)
+        logger.info("Creating indexes...")
         conn.executescript(INDEXES)
-    logger.info("Performance summary and FTS indices built successfully!")
+    logger.info("Performance summaries built")
 
 
 if __name__ == "__main__":

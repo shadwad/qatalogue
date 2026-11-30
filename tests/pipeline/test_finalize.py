@@ -11,7 +11,7 @@ from pathlib import Path
 import _env
 
 _env.init()
-from pipeline.core.publish import DEFAULT_SUMMARIES
+from pipeline.core.publish import DEFAULT_SUMMARIES, TAXONOMY_PATH, compact_database
 from pipeline.core.scope import load_scope
 from pipeline.scripts.check_build import check_default_summaries, check_serve
 from pipeline.scripts.finalize_build import FinalizeError, finalize
@@ -44,9 +44,13 @@ class Finalize(unittest.TestCase):
         self.live = str(self.dir / "serve.db")
         database(self.live, "old")
         database(self.live + ".tmp", "new", wal=True)
+        compact_database(self.live + ".tmp")   # make compact, before make check
         for name in DEFAULT_SUMMARIES:
             (self.public / name).write_bytes(b"old")
             (self.public / (name + ".tmp")).write_bytes(b"new")
+        self.config = self.public / "config"
+        self.config.mkdir()
+        (self.config / "location_mapping.json.tmp").write_text('{"XA":{"name":"Testland"}}\n', encoding="utf-8")
 
     def test_the_build_goes_live_without_a_wal_and_without_the_old_ones(self):
         Path(self.live + "-wal").write_bytes(b"x" * 64)   # left by the database being replaced
@@ -71,7 +75,21 @@ class Finalize(unittest.TestCase):
         self.assertEqual(value(self.live), "old")
         self.assertTrue(os.path.exists(self.live + ".tmp"))
         self.assertEqual((self.public / DEFAULT_SUMMARIES[0]).read_bytes(), b"old")
-        self.assertFalse((self.public / "config").exists())
+        self.assertEqual(sorted(p.name for p in self.config.iterdir()), ["location_mapping.json.tmp"])
+
+    def test_a_missing_location_mapping_stops_everything(self):
+        (self.config / "location_mapping.json.tmp").unlink()
+        with self.assertRaises(FinalizeError):
+            finalize(self.live, str(self.public), load_scope())
+        self.assertEqual(value(self.live), "old")
+
+    def test_a_build_that_was_not_compacted_is_not_put_live(self):
+        os.remove(self.live + ".tmp")
+        database(self.live + ".tmp", "new", wal=True)
+        with self.assertRaises(FinalizeError):
+            finalize(self.live, str(self.public), load_scope())
+        self.assertEqual(value(self.live), "old")
+        self.assertEqual((self.public / DEFAULT_SUMMARIES[0]).read_bytes(), b"old")
 
     def test_a_missing_database_stops_the_run(self):
         os.remove(self.live + ".tmp")
@@ -79,16 +97,16 @@ class Finalize(unittest.TestCase):
             finalize(self.live, str(self.public), load_scope())
         self.assertEqual((self.public / DEFAULT_SUMMARIES[0]).read_bytes(), b"old")
 
-    def test_staged_config_files_are_promoted(self):
-        cfg = self.public / "config"
-        cfg.mkdir()
-        (cfg / "taxonomy.json.tmp").write_text('{"topics":[]}\n', encoding="utf-8")
-        (cfg / "location_mapping.json.tmp").write_text('{"US":{"name":"United States"}}\n', encoding="utf-8")
+    def test_config_files_are_published_with_the_build(self):
         finalize(self.live, str(self.public), load_scope())
+        cfg = self.config
         self.assertFalse((cfg / "taxonomy.json.tmp").exists())
         self.assertFalse((cfg / "location_mapping.json.tmp").exists())
-        self.assertEqual((cfg / "taxonomy.json").read_text(encoding="utf-8"), '{"topics":[]}\n')
-        self.assertEqual((cfg / "location_mapping.json").read_text(encoding="utf-8"), '{"US":{"name":"United States"}}\n')
+        self.assertEqual((cfg / "location_mapping.json").read_text(encoding="utf-8"), '{"XA":{"name":"Testland"}}\n')
+        # The sidebar taxonomy is the slim copy of data/taxonomy.json.
+        published = json.loads((cfg / "taxonomy.json").read_text(encoding="utf-8"))
+        curated = json.loads(TAXONOMY_PATH.read_text(encoding="utf-8"))
+        self.assertEqual([t["id"] for t in published["topics"]], [t["id"] for t in curated["topics"]])
 
     def test_default_summary_generated_at_matches_finalized_db_mtime(self):
         for name in DEFAULT_SUMMARIES:

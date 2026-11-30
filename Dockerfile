@@ -1,13 +1,14 @@
 # Multi-stage container image for Qatalogue:
 #   --target pipeline   Python 3.12 + Node 22 + make + locked deps for `make all`, `make test`, `make dev`
-#   --target runtime    (default) Lean non-root Node 22 image serving the built production site (`dist/server.cjs`)
+#   --target runtime    (default) Lean non-root Node 22 image serving the built production site (`dist/server.cjs` + `dist/searchWorker.cjs`)
 
 FROM node:22-bookworm-slim AS node
 
 # ---------------------------------------------------------------------------
 # 1. Pipeline & development toolchain (bind-mount your clone at /app)
 # ---------------------------------------------------------------------------
-FROM python:3.12-slim-bookworm AS pipeline
+# trixie (not bookworm): the pipeline needs SQLite 3.45.0+ for FTS5 `trigram remove_diacritics 1`.
+FROM python:3.12-slim-trixie AS pipeline
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
@@ -77,7 +78,7 @@ WORKDIR /app
 COPY package.json package-lock.json .npmrc ./
 RUN ONNXRUNTIME_NODE_INSTALL_CUDA=skip npm ci --no-audit --no-fund
 
-COPY index.html tsconfig.json vite.config.ts site.config.jso[n] ./
+COPY LICENSE LICENSE-DATA.md index.html tsconfig.json vite.config.ts site.config.jso[n] ./
 COPY src ./src
 COPY shared ./shared
 COPY server ./server
@@ -100,7 +101,7 @@ ENV NODE_ENV=production
 ENV PORT=3000
 
 COPY --from=prod-deps --chown=node:node /app/node_modules ./node_modules
-COPY --from=builder --chown=node:node /app/package.json ./
+COPY --from=builder --chown=node:node /app/package.json /app/LICENSE /app/LICENSE-DATA.md ./
 COPY --from=builder --chown=node:node /app/dist ./dist
 COPY --from=builder --chown=node:node /app/pipeline/config/embedding.json ./pipeline/config/embedding.json
 COPY --from=builder --chown=node:node /app/public ./public

@@ -1,14 +1,15 @@
-"""The generated location mapping (public/config/location_mapping.json): the name and world region of each location code in
-the data, generated from CLDR metadata via `make locations`."""
+"""The generated location mapping (public/config/location_mapping.json): the name and world region of each location code the
+build serves, generated from CLDR metadata via `make locations`."""
 import json
 import os
 
-ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
+from pipeline.core.publish import PUBLIC_DIR
 
 
 def mapping_path() -> str:
-    """LOCATION_MAPPING_PATH points a trial build or a test at another file."""
-    return os.environ.get('LOCATION_MAPPING_PATH') or os.path.join(ROOT, 'public', 'config', 'location_mapping.json')
+    """LOCATION_MAPPING_PATH points a test at another file; PUBLIC_DIR points a trial build at another folder, as it does
+    for scripts/build-locations.ts and the server."""
+    return os.environ.get('LOCATION_MAPPING_PATH') or os.path.join(PUBLIC_DIR, 'config', 'location_mapping.json')
 
 
 def load_location_mapping(prefer_staged: bool = False) -> dict:
@@ -19,4 +20,5 @@ def load_location_mapping(prefer_staged: bool = False) -> dict:
         with open(path, encoding='utf-8') as handle:
             return json.load(handle)
     except (OSError, ValueError) as error:
-        raise RuntimeError(f"{path} is missing or unreadable ({error}). Run `make locations` first (it runs as the first step of `make database`).") from error
+        raise RuntimeError(f"{path} is missing or unreadable ({error}). Run `make locations` first (it runs after "
+                           "`make canonical` in `make database`).") from error

@@ -10,4 +10,4 @@ export const PROJECT = {
 
 /** Suggested CC BY 4.0 credit string. */
 export const suggestedCredit = (): string =>
-  `${PROJECT.name}, ${PROJECT.description}, by ${PROJECT.creator}. Data from OpenAlex, ROR and arXiv. Licensed under CC BY 4.0.`;
+  `${PROJECT.name}, ${PROJECT.description}, by ${PROJECT.creator}. Data from OpenAlex, ROR, arXiv, Crossref, ORCID, INSPIRE-HEP, DataCite, and CC-BY APS articles. Licensed under CC BY 4.0.`;

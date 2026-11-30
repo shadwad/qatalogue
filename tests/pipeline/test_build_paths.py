@@ -2,7 +2,8 @@ import os
 import unittest
 
 import _env
-from pipeline.db.connection import SERVE_TMP_PATH, connect_build
+from pipeline.db import connection as db_conn
+from pipeline.db.connection import SERVE_TMP_PATH, connect_build, serve_tmp_path
 from pipeline.stages.ror_enrichment import choose_ror
 
 
@@ -45,6 +46,14 @@ class BuildDatabase(unittest.TestCase):
         self.assertTrue(os.path.exists(SERVE_TMP_PATH))
         self.assertEqual(SERVE_TMP_PATH, str(_env.SCRATCH / "serve.db.tmp"))
         os.remove(SERVE_TMP_PATH)
+
+    def test_serve_tmp_path_tracks_reassigned_serve_db_path(self):
+        orig = db_conn.SERVE_DB_PATH
+        try:
+            db_conn.SERVE_DB_PATH = str(_env.SCRATCH / "alt_serve.db")
+            self.assertEqual(serve_tmp_path(), str(_env.SCRATCH / "alt_serve.db.tmp"))
+        finally:
+            db_conn.SERVE_DB_PATH = orig
 
 
 if __name__ == "__main__":

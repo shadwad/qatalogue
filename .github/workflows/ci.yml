@@ -35,6 +35,10 @@ jobs:
           python -m venv .venv
           .venv/bin/pip install -r pipeline/requirements.lock
 
+      - name: Check SQLite version (FTS5 trigram remove_diacritics needs 3.45.0+)
+        run: |
+          .venv/bin/python -c "import sqlite3, sys; print('SQLite', sqlite3.sqlite_version); sys.exit(0 if sqlite3.sqlite_version_info >= (3, 45, 0) else 1)"
+
       - name: Install Node dependencies
         env:
           ONNXRUNTIME_NODE_INSTALL_CUDA: skip

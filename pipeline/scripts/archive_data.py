@@ -5,7 +5,8 @@ with SHA-256 verification and MANIFEST.txt before starting a fresh build.
 
   MOVED    data/*.db* (including -wal/-shm/.bak/.tmp*), public/default-*.json.gz, logs/*
   COPIED   public/config/{venues,corpus,taxonomy}.json, topic reports/models, inputs & config files
-  LEFT     .env, data/models, and source input files (use --keep-cache to also leave data/api_cache.db)
+  LEFT     .env, data/models, data/reference.db (the offline reference data `make offline-data` keeps current) and
+           source input files (use --keep-cache to also leave data/api_cache.db)
 
 Usage
   python pipeline/scripts/archive_data.py [--to DIR] [--yes] [--dry-run] [--keep-cache]
@@ -26,9 +27,11 @@ ROOT = Path(__file__).resolve().parents[2]
 MOVE = ["data/*.db", "data/*.db-wal", "data/*.db-shm", "data/*.bak", "data/*.tmp*", "data/*.db.tmp*",
         "public/default-*.json.gz", "public/*.tmp", "public/config/*.tmp", "logs/*"]
 COPY = ["public/config/venues.json", "public/config/corpus.json", "public/config/taxonomy.json",
-        "data/topics/assignment_model.json", "data/topics/assignment_report.md", "data/topics/article_types_report.md",
-        "data/taxonomy.json", "data/topics/answer_key.json", "data/article_overrides.json", "data/merges.json",
-        "data/suppressions.json",
+        "data/topics/assignment_model.json", "data/topics/embedding_geometry.json",
+        "data/topics/assignment_report.md", "data/topics/scope_report.md",
+        "data/topics/scope_counts_report.md", "data/topics/article_types_report.md",
+        "data/taxonomy.json", "data/institution_aliases.json", "data/topics/answer_key.json",
+        "data/article_overrides.json", "data/scope_overrides.json", "data/merges.json", "data/suppressions.json",
         "pipeline/config/scope.json", "pipeline/config/embedding.json", "pipeline/requirements.lock"]
 
 
@@ -50,10 +53,13 @@ def find(root: Path, patterns: list[str]) -> list[Path]:
 
 
 CACHE = ("api_cache.db", "api_cache.db-wal", "api_cache.db-shm")
+# Downloaded reference data, not built data: a fresh build reuses it (`make offline-data` refreshes it).
+REFERENCE = ("reference.db", "reference.db-wal", "reference.db-shm")
 
 
 def plan(root: Path, keep_cache: bool = False) -> tuple[list[Path], list[Path]]:
-    moved = [p for p in find(root, MOVE) if not (keep_cache and p.name in CACHE)]
+    moved = [p for p in find(root, MOVE)
+             if p.name not in REFERENCE and not (keep_cache and p.name in CACHE)]
     return moved, [p for p in find(root, COPY) if p not in moved]
 
 
@@ -138,7 +144,8 @@ def main(argv: list[str] | None = None) -> int:
     print("\nCOPIED (stay in the project):")
     for p in copied:
         print(f"  {p.relative_to(root)}")
-    print(f"\nTotal moved: {human(sum(p.stat().st_size for p in moved))}. Left alone: .env, data/models, every input"
+    print(f"\nTotal moved: {human(sum(p.stat().st_size for p in moved))}. Left alone: .env, data/models, "
+          f"data/reference.db, every input"
           f"{', data/api_cache.db (--keep-cache)' if args.keep_cache else ''}.")
     if args.dry_run:
         print("\nDry run: nothing changed.")

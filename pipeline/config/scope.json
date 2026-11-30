@@ -6,117 +6,295 @@
   "corpus_topics": [
     {
       "openalex_id": "T10020",
-      "name": "Quantum Information and Cryptography"
+      "name": "Quantum Information and Cryptography",
+      "match": "any"
     },
     {
       "openalex_id": "T10682",
-      "name": "Quantum Computing Algorithms and Architecture"
+      "name": "Quantum Computing Algorithms and Architecture",
+      "match": "any"
     },
     {
       "openalex_id": "T10622",
-      "name": "Quantum Mechanics and Applications"
+      "name": "Quantum Mechanics and Applications",
+      "match": "primary"
     },
     {
       "openalex_id": "T11414",
-      "name": "Quantum Optics and Atomic Interactions"
+      "name": "Quantum Optics and Atomic Interactions",
+      "match": "primary"
     },
     {
       "openalex_id": "T11804",
-      "name": "Quantum Many-Body Systems"
+      "name": "Quantum Many-Body Systems",
+      "match": "primary"
     },
     {
       "openalex_id": "T10425",
-      "name": "Cold Atom Physics and Bose-Einstein Condensates"
+      "name": "Cold Atom Physics and Bose-Einstein Condensates",
+      "match": "primary"
     },
     {
       "openalex_id": "T12612",
-      "name": "Strong Light-Matter Interactions"
+      "name": "Strong Light-Matter Interactions",
+      "match": "primary"
     },
     {
       "openalex_id": "T10022",
-      "name": "Semiconductor Quantum Structures and Devices"
+      "name": "Semiconductor Quantum Structures and Devices",
+      "match": "primary"
     }
   ],
   "venues": [
     {
       "openalex_id": "S4210195673",
       "name": "PRX Quantum",
-      "requires_topic_filter": true
+      "requires_topic_filter": false,
+      "doi_prefix": "10.1103"
     },
     {
       "openalex_id": "S24807848",
       "name": "Physical Review Letters",
-      "requires_topic_filter": true
+      "requires_topic_filter": true,
+      "doi_prefix": "10.1103"
     },
     {
       "openalex_id": "S137042341",
       "name": "Physical Review X",
-      "requires_topic_filter": true
+      "requires_topic_filter": true,
+      "doi_prefix": "10.1103"
     },
     {
       "openalex_id": "S164566984",
       "name": "Physical Review A",
-      "requires_topic_filter": true
+      "requires_topic_filter": true,
+      "doi_prefix": "10.1103"
     },
     {
       "openalex_id": "S2764453006",
       "name": "Physical Review Applied",
-      "requires_topic_filter": true
+      "requires_topic_filter": true,
+      "doi_prefix": "10.1103"
     },
     {
       "openalex_id": "S137773608",
       "name": "Nature",
-      "requires_topic_filter": true
+      "requires_topic_filter": true,
+      "doi_prefix": "10.1038"
     },
     {
       "openalex_id": "S64187185",
       "name": "Nature Communications",
-      "requires_topic_filter": true
+      "requires_topic_filter": true,
+      "doi_prefix": "10.1038"
     },
     {
       "openalex_id": "S156274416",
       "name": "Nature Physics",
-      "requires_topic_filter": true
+      "requires_topic_filter": true,
+      "doi_prefix": "10.1038"
     },
     {
       "openalex_id": "S120392215",
       "name": "Nature Photonics",
-      "requires_topic_filter": true
+      "requires_topic_filter": true,
+      "doi_prefix": "10.1038"
     },
     {
       "openalex_id": "S7822423",
       "name": "Nature Nanotechnology",
-      "requires_topic_filter": true
+      "requires_topic_filter": true,
+      "doi_prefix": "10.1038"
     },
     {
       "openalex_id": "S103895331",
       "name": "Nature Materials",
-      "requires_topic_filter": true
+      "requires_topic_filter": true,
+      "doi_prefix": "10.1038"
     },
     {
       "openalex_id": "S2738600312",
       "name": "npj Quantum Information",
-      "requires_topic_filter": true
+      "requires_topic_filter": false,
+      "doi_prefix": "10.1038"
     },
     {
       "openalex_id": "S3880285",
       "name": "Science",
-      "requires_topic_filter": true
+      "requires_topic_filter": true,
+      "doi_prefix": "10.1126"
     },
     {
       "openalex_id": "S2737427234",
       "name": "Science Advances",
-      "requires_topic_filter": true
+      "requires_topic_filter": true,
+      "doi_prefix": "10.1126"
     },
     {
       "openalex_id": "S4210226432",
       "name": "Quantum",
-      "requires_topic_filter": true
+      "requires_topic_filter": false,
+      "doi_prefix": "10.22331"
     },
     {
       "openalex_id": "S4210177720",
       "name": "Quantum Science and Technology",
+      "requires_topic_filter": false,
+      "doi_prefix": "10.1088"
+    },
+    {
+      "openalex_id": "S4210240247",
+      "name": "Physical Review Research",
+      "requires_topic_filter": true,
+      "doi_prefix": "10.1103"
+    },
+    {
+      "openalex_id": "S4210237713",
+      "name": "Physical Review B",
+      "requires_topic_filter": true,
+      "doi_prefix": "10.1103"
+    },
+    {
+      "openalex_id": "S4210235286",
+      "name": "Physical Review E",
+      "requires_topic_filter": true,
+      "doi_prefix": "10.1103"
+    },
+    {
+      "openalex_id": "S148121101",
+      "name": "New Journal of Physics",
+      "requires_topic_filter": true,
+      "doi_prefix": "10.1088"
+    },
+    {
+      "openalex_id": "S79244937",
+      "name": "Journal of Physics A: Mathematical and Theoretical",
+      "requires_topic_filter": true,
+      "doi_prefix": "10.1088"
+    },
+    {
+      "openalex_id": "S4210195687",
+      "name": "SciPost Physics",
+      "requires_topic_filter": true,
+      "doi_prefix": "10.21468"
+    },
+    {
+      "openalex_id": "S4210239724",
+      "name": "Nature Electronics",
+      "requires_topic_filter": true,
+      "doi_prefix": "10.1038"
+    },
+    {
+      "openalex_id": "S4210200995",
+      "name": "Communications Physics",
+      "requires_topic_filter": true,
+      "doi_prefix": "10.1038"
+    },
+    {
+      "openalex_id": "S2498964232",
+      "name": "Light: Science & Applications",
+      "requires_topic_filter": true,
+      "doi_prefix": "10.1038"
+    },
+    {
+      "openalex_id": "S125754415",
+      "name": "PNAS",
+      "requires_topic_filter": true,
+      "doi_prefix": "10.1073"
+    },
+    {
+      "openalex_id": "S4210197940",
+      "name": "Optica",
+      "requires_topic_filter": true,
+      "doi_prefix": "10.1364"
+    },
+    {
+      "openalex_id": "S4387292973",
+      "name": "Optica Quantum",
+      "requires_topic_filter": false,
+      "doi_prefix": "10.1364"
+    },
+    {
+      "openalex_id": "S105243760",
+      "name": "Applied Physics Letters",
+      "requires_topic_filter": true,
+      "doi_prefix": "10.1063"
+    },
+    {
+      "openalex_id": "S4210226744",
+      "name": "APL Photonics",
+      "requires_topic_filter": true,
+      "doi_prefix": "10.1063"
+    },
+    {
+      "openalex_id": "S5407036145",
+      "name": "APL Quantum",
+      "requires_topic_filter": false,
+      "doi_prefix": "10.1063"
+    },
+    {
+      "openalex_id": "S4502562",
+      "name": "IEEE Transactions on Information Theory",
+      "requires_topic_filter": true,
+      "doi_prefix": "10.1109"
+    },
+    {
+      "openalex_id": "S4210182817",
+      "name": "IEEE Transactions on Quantum Engineering",
+      "requires_topic_filter": false,
+      "doi_prefix": "10.1109"
+    },
+    {
+      "openalex_id": "S100601982",
+      "name": "Communications in Mathematical Physics",
+      "requires_topic_filter": true,
+      "doi_prefix": "10.1007"
+    },
+    {
+      "openalex_id": "S4210170170",
+      "name": "ACM Transactions on Quantum Computing",
+      "requires_topic_filter": false,
+      "doi_prefix": "10.1145"
+    },
+    {
+      "openalex_id": "S118992489",
+      "name": "Journal of the ACM",
+      "requires_topic_filter": true,
+      "doi_prefix": "10.1145"
+    },
+    {
+      "openalex_id": "S7407087723",
+      "name": "STOC",
+      "requires_topic_filter": true,
+      "doi_prefix": "10.1145"
+    },
+    {
+      "openalex_id": "S4210175768",
+      "name": "FOCS",
+      "requires_topic_filter": true,
+      "doi_prefix": "10.1109"
+    },
+    {
+      "openalex_id": "S7407086669",
+      "name": "ASPLOS",
+      "requires_topic_filter": true,
+      "doi_prefix": "10.1145"
+    },
+    {
+      "openalex_id": "S4393916863",
+      "name": "ISCA",
       "requires_topic_filter": true
+    },
+    {
+      "openalex_id": "S4210171338",
+      "name": "MICRO",
+      "requires_topic_filter": true
+    },
+    {
+      "openalex_id": "S4210184388",
+      "name": "HPCA",
+      "requires_topic_filter": true,
+      "doi_prefix": "10.1109"
     }
   ]
 }

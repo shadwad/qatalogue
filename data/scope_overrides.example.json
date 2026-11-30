@@ -1,0 +1,10 @@
+{
+  "_doc": "Copy to data/scope_overrides.json to override the automated QIST scope gate for specific papers (e.g. from data/topics/scope_report.md). Set in_scope to true to force inclusion in serve.db, or false to exclude.",
+  "papers": {
+    "W0000000001": {
+      "in_scope": false,
+      "doi": "10.1038/example-out-of-scope",
+      "reason": "Non-QIST optoelectronics device outside Qatalogue scope"
+    }
+  }
+}

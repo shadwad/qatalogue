@@ -1,8 +1,14 @@
 {
   "_doc": "Parameters for pipeline/scripts/discover_topics.py. Reference fields are multi-source probes (platform rules live in data/taxonomy.json and work the same way): a paper counts as 'core' for one when at least 2 of its 4 sources (concepts, keywords, arXiv categories, title+abstract text) agree. They are used only to evaluate and describe the clusters, never to form them.",
+  "geometry": {
+    "d0": 1,
+    "csls_k": 10
+  },
   "graph": {
     "candidates": 30,
     "neighbours": 15,
+    "use_csls": true,
+    "csls_k": 10,
     "metadata_weight": 0.1,
     "metadata_sources": {
       "keyword": 1.0,
@@ -69,7 +75,7 @@
     }
   },
   "stability": {
-    "runs": 5,
+    "runs": 20,
     "sample_share": 0.8
   },
   "seed": 42,

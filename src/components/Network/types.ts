@@ -40,7 +40,6 @@ export interface NetworkMapPaths {
   sphere: Path2D | null;
   graticule: Path2D | null;
   land: Path2D | null;
-  selectedLand: Path2D | null;
 }
 
 export interface NetworkViewProps {

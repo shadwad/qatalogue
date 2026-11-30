@@ -18,8 +18,14 @@ const TABLES: Record<Kind, readonly string[]> = { t: TOPICS, s: SUBTOPICS, p: PL
 const LOOKUP = Object.fromEntries((Object.keys(TABLES) as Kind[]).map(kind => [kind, new Map(TABLES[kind].map((id, i) => [id, i]))])) as Record<Kind, Map<string, number>>;
 
 /** Long key → [short key, the kinds of id its values are]. The topic filter takes subtopics too. */
-const ID_KEYS: Record<string, readonly [string, string]> = { topic: ['T', 'ts'], platform: ['P', 'p'], venue: ['V', 'v'] };
-const LONG_ID_KEY = Object.fromEntries(Object.entries(ID_KEYS).map(([long, [short, kinds]]) => [short, [long, kinds] as const]));
+const ID_KEYS: Record<string, readonly [string, string]> = Object.assign(
+  Object.create(null),
+  { topic: ['T', 'ts'], platform: ['P', 'p'], venue: ['V', 'v'] },
+);
+const LONG_ID_KEY: Record<string, readonly [string, string]> = Object.assign(
+  Object.create(null),
+  Object.fromEntries(Object.entries(ID_KEYS).map(([long, [short, kinds]]) => [short, [long, kinds] as const])),
+);
 /** Every key only the short form uses, for telling a short link from a long one. */
 export const SHORT_KEYS = [...Object.values(ID_KEYS).map(([short]) => short), 'L', 'F', 'Y', 'S'];
 
@@ -50,7 +56,10 @@ const coded = (kinds: string, id: string) => ([...kinds] as Kind[]).map(kind => 
 let locationTables: { byCode: Readonly<Record<string, string>>; byName: Map<string, string> } | null = null;
 function getLocationTables() {
   if (!locationTables) {
-    const byCode: Record<string, string> = Object.fromEntries(locationCodes().map(iso => [iso, shortName(iso)!]));
+    const byCode: Record<string, string> = Object.assign(
+      Object.create(null),
+      Object.fromEntries(locationCodes().map(iso => [iso, shortName(iso)!])),
+    );
     const byName = new Map(Object.entries(byCode).map(([iso, name]) => [name, iso]));
     locationTables = { byCode, byName };
   }
@@ -70,7 +79,10 @@ function shortenFigure(value: string): string {
   const wide = value.endsWith('~wide');
   const parts = (wide ? value.slice(0, -5) : value).split('.');
   if (parts[0] !== 'chart') return value;
-  SPEC_WORDS.forEach((codes, i) => { if (codes && parts[i + 1]) parts[i + 1] = codes[parts[i + 1]] ?? parts[i + 1]; });
+  SPEC_WORDS.forEach((codes, i) => {
+    const token = parts[i + 1];
+    if (codes && token && Object.hasOwn(codes, token)) parts[i + 1] = codes[token];
+  });
   if (parts[SERIES_AT]) {
     try {
       const series: unknown = JSON.parse(decodeURIComponent(parts[SERIES_AT]));

@@ -1,39 +1,37 @@
 import fs from 'fs';
 import path from 'path';
 import type { Response } from 'express';
-import { onDatabaseChange } from './db';
+import { getDb, onDatabaseChange } from './db';
 import { publicDirectory } from './paths';
 
 export { projectRoot, publicDirectory, distDirectory } from './paths';
 
 export const validMetricModes = new Set(['none', 'adj_frac_count', 'frac_count', 'total_count']);
-type LocationMappingEntry = { name: string; region: string };
-// Generated from the data (scripts/build-locations.ts, `make locations`), so a fresh clone does not have it.
-const locationMappingPath = process.env.LOCATION_MAPPING_PATH ?? path.join(publicDirectory, 'config', 'location_mapping.json');
-export const locationMapping: Record<string, LocationMappingEntry> = Object.create(null);
+type LocationEntry = { name: string; region: string };
+// The name and world region of each location code the build serves (serve.db location_dimension, from CLDR via
+// `make locations`), read from the database so they always match the data being served.
+const locationByCode = new Map<string, LocationEntry>();
 const locationCodeByName = new Map<string, string>();
+let locationsLoaded = false;
 const venueIdByName = new Map<string, string>();
 
-function loadLocationMapping(initial: boolean): void {
-  let parsed: Record<string, LocationMappingEntry>;
-  try {
-    parsed = JSON.parse(fs.readFileSync(locationMappingPath, 'utf8'));
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    const message = `${locationMappingPath} is missing or unreadable (${detail}). It is generated from the data: run \`make locations\`, or \`npm run locations -- --all\` before the first build.`;
-    if (initial) throw new Error(message);
-    console.warn(`Could not reload location mapping (${detail}); keeping previous mapping`);
-    return;
+function locations(): Map<string, LocationEntry> {
+  getDb(); // notices a replaced database first, which empties these maps
+  if (!locationsLoaded) {
+    const rows = getDb().prepare('SELECT location_code, name, region FROM location_dimension')
+      .all() as { location_code: string; name: string; region: string | null }[];
+    locationByCode.clear();
+    locationCodeByName.clear();
+    for (const row of rows) {
+      const code = row.location_code.trim().toUpperCase();
+      locationByCode.set(code, { name: row.name, region: row.region ?? 'Global' });
+      locationCodeByName.set(row.name.toUpperCase(), code);
+    }
+    locationsLoaded = true;
   }
-  for (const key of Object.keys(locationMapping)) delete locationMapping[key];
-  Object.assign(locationMapping, parsed);
-  locationCodeByName.clear();
-  for (const [code, details] of Object.entries(locationMapping)) {
-    locationCodeByName.set(details.name.toUpperCase(), code);
-  }
+  return locationByCode;
 }
-loadLocationMapping(true);
-onDatabaseChange(() => loadLocationMapping(false));
+onDatabaseChange(() => { locationsLoaded = false; });
 
 // The venue list follows the scope of the build being served (finalize_build.py writes it with the database), so it is
 // read again whenever the database is replaced.
@@ -69,12 +67,12 @@ export function sendError(res: Response, error: unknown): void {
 export function normalizeLocationFilter(value: string): string {
   const normalized = value.trim().toUpperCase();
   if (normalized === 'UNKNOWN') return '';
-  return locationMapping[normalized] ? normalized : (locationCodeByName.get(normalized) ?? normalized);
+  return locations().has(normalized) ? normalized : (locationCodeByName.get(normalized) ?? normalized);
 }
 
 export function locationDetails(code: unknown): { location: string; region: string } {
   const normalizedCode = String(code ?? '').trim().toUpperCase();
-  const details = locationMapping[normalizedCode];
+  const details = locations().get(normalizedCode);
   return {
     location: details?.name ?? (normalizedCode || 'Unknown'),
     region: details?.region ?? 'Global',
@@ -129,16 +127,31 @@ export function queryText(value: unknown, name: string, maxLength = 300): string
   return trimmed || undefined;
 }
 
+export const MAX_FILTER_LIST_ITEMS = 200;
+export const MAX_COMPOUND_PARTS = 8;
+
 export function readStringList(value: unknown): string[] {
   if (value === undefined) return [];
   const rawValues = Array.isArray(value) ? value : [value];
-  return rawValues
+  const out = rawValues
     .flatMap(entry => {
       if (typeof entry !== 'string') throw new InputError('Filter values must be strings');
       return entry.split(',');
     })
     .map(entry => entry.trim())
     .filter(Boolean);
+  if (out.length > MAX_FILTER_LIST_ITEMS) {
+    throw new InputError(`At most ${MAX_FILTER_LIST_ITEMS} filter values allowed`);
+  }
+  for (const item of out) {
+    if (item.includes('+')) {
+      const parts = item.split('+').map(m => m.trim()).filter(Boolean);
+      if (parts.length > MAX_COMPOUND_PARTS) {
+        throw new InputError(`At most ${MAX_COMPOUND_PARTS} parts allowed in a compound filter`);
+      }
+    }
+  }
+  return out;
 }
 
 /**
@@ -149,16 +162,34 @@ export function readStringList(value: unknown): string[] {
 export function readLocationList(value: unknown): string[] {
   if (value === undefined) return [];
   const rawValues = Array.isArray(value) ? value : [value];
-  return rawValues.flatMap(entry => {
+  const out = rawValues.flatMap(entry => {
     if (typeof entry !== 'string') throw new InputError('Filter values must be strings');
     const text = entry.trim();
     const key = text.toUpperCase();
-    return locationMapping[key] || locationCodeByName.has(key) ? [text] : readStringList(text);
+    return locations().has(key) || locationCodeByName.has(key) ? [text] : readStringList(text);
   });
+  if (out.length > MAX_FILTER_LIST_ITEMS) {
+    throw new InputError(`At most ${MAX_FILTER_LIST_ITEMS} location values allowed`);
+  }
+  return out;
 }
 
 export function normalizeVenueFilters(values: string[]): string[] {
   return values.map(value => venueIdByName.get(value.trim().toUpperCase()) ?? value);
+}
+
+const NON_NFKD_LATIN: Record<string, string> = {
+  ø: 'o', ł: 'l', ß: 'ss', đ: 'd', ð: 'd', æ: 'ae', œ: 'oe', þ: 'th', ı: 'i', ħ: 'h',
+};
+const NON_NFKD_RE = /[øłßđðæœþıħ]/g;
+
+/** Fold diacritics and non-NFKD Latin characters to lowercase ASCII for short-term substring matching. */
+export function foldSearchDiacritics(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(NON_NFKD_RE, ch => NON_NFKD_LATIN[ch] ?? ch)
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '');
 }
 
 export function splitSearchTerms(searchParam: unknown): { ftsQuery: string; shortTerms: string[] } {
@@ -168,9 +199,10 @@ export function splitSearchTerms(searchParam: unknown): { ftsQuery: string; shor
   const words = String(searchParam).replace(/\0/g, '').trim().split(/\s+/).filter(Boolean);
   const longWords: string[] = [];
   const shortTerms: string[] = [];
-  for (const word of words) {
+  for (const rawWord of words) {
+    const word = rawWord.normalize('NFC');
     if (Array.from(word).length >= 3) longWords.push(word);
-    else shortTerms.push(word.toLowerCase());
+    else shortTerms.push(foldSearchDiacritics(word));
   }
   const ftsQuery = longWords.map(word => `"${word.replace(/"/g, '""')}"*`).join(' ');
   return { ftsQuery, shortTerms };
@@ -209,11 +241,8 @@ export function readPlatformFilters(query: Record<string, unknown>): string[] {
  * "topic/subtopic"), platforms are ids from paper_platforms. A paper matches if it carries any of them, or all the
  * parts of a compound value such as "a+b".
  */
-export function addFactDimensionFilters(query: string, params: unknown[], topics: string[], venues: string[], alias: string = 'a2i', platforms: string[] = [], hasPlatformsTable: boolean = true) {
-  if (platforms.length) {
-    if (!hasPlatformsTable) return `${query} AND 1 = 0`;
-    query = addAnyOrAll(query, params, platforms, 'paper_platforms', 'pp', 'platform_id', alias);
-  }
+export function addFactDimensionFilters(query: string, params: unknown[], topics: string[], venues: string[], alias: string = 'a2i', platforms: string[] = []) {
+  query = addAnyOrAll(query, params, platforms, 'paper_platforms', 'pp', 'platform_id', alias);
   query = addAnyOrAll(query, params, topics, 'paper_topics', 'pt', 'topic_id', alias);
   if (venues.length) {
     query += ` AND ${alias}.venue_id IN (${venues.map(() => '?').join(',')})`;

@@ -45,6 +45,12 @@ export interface VenueConfig {
   requires_topic_filter?: boolean;
 }
 
+export interface CorpusTopic {
+  name: string;
+  openalex_id: string;
+  match?: 'any' | 'primary';
+}
+
 export interface LocationMappingEntry {
   name: string;
   region: string;
@@ -99,6 +105,8 @@ export interface InstitutionEntry {
   ror: string | null;
   openalex_id: string | null;
   total_fractional_score: number;
+  named_total_fractional_score?: number;
+  average_score?: number;
   core_faculty_count: number;
   paper_count: number;
   fts_rank?: number;

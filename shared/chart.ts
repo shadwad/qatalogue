@@ -157,9 +157,20 @@ export function decodeSpec(parts: string[]): ChartSpec | null {
   return configureChart(spec, {});
 }
 
+export interface NumericSummary {
+  mean: number;
+  se: number;
+  sd: number;
+  median: number;
+  q1: number;
+  q3: number;
+  iqr: number;
+  n: number;
+}
 export interface ChartCell {
   row: string; col: string; papers: number;
   authors: number | null; institutions: number | null; locations: number | null;
+  stats?: Record<NumericField, NumericSummary | null>;
 }
 export interface ChartData {
   cells: ChartCell[]; rowTotals: Record<string, number>; colTotals: Record<string, number>;

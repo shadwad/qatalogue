@@ -1,9 +1,12 @@
 import express, { type Express } from 'express';
 import path from 'path';
 import fs from 'fs';
-import { gunzipSync } from 'zlib';
-import { acceptsGzip } from './services/cache';
+import { gunzip } from 'zlib';
+import { promisify } from 'util';
+import { acceptsGzip, buildWeakEtag, matchesIfNoneMatch } from './services/cache';
 import { distDirectory, publicDirectory, sendError } from './services/utils';
+
+const gunzipAsync = promisify(gunzip);
 
 import institutionEntriesRouter from './routes/institutionEntries';
 import researcherEntriesRouter from './routes/researcherEntries';
@@ -43,11 +46,15 @@ export async function createApp({ dev = false, port = 3000, mountExtras }: AppOp
         }
         throw error;
       }
-      res.set('Cache-Control', 'no-cache').set('Vary', 'Accept-Encoding');
+      const etag = buildWeakEtag(raw);
+      res.set('Cache-Control', 'no-cache').set('Vary', 'Accept-Encoding').set('ETag', etag);
+      if (matchesIfNoneMatch(req, etag)) {
+        return res.status(304).end();
+      }
       if (acceptsGzip(req)) {
         return res.set('Content-Encoding', 'gzip').type('application/json').send(raw);
       }
-      return res.type('application/json').send(gunzipSync(raw));
+      return res.type('application/json').send(await gunzipAsync(raw));
     } catch (error) {
       sendError(res, error);
     }

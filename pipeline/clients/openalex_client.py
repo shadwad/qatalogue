@@ -3,9 +3,9 @@ import logging
 import urllib.error
 import urllib.parse
 
+from pipeline.clients import cache_store
 from pipeline.clients.http_retry import RetriesExhausted, request
 from pipeline.core.api_config import get_api_key, get_email
-from pipeline.db.connection import open_cache
 
 logger = logging.getLogger("OpenAlex")
 
@@ -39,29 +39,43 @@ class OpenAlexClient:
 
     def fetch_all(self, url: str) -> tuple[list[dict], int]:
         """Every result of a list query (with per-page=200), and OpenAlex's own count for the query.
-        Pages by number, which needs no API key, and by cursor only past 10,000 results, which does.
-        Results are de-duplicated by id, since the order can shift between pages. Not cached."""
+
+        Uses cursor pagination whenever an API key is configured (immune to upstream offset drift);
+        falls back to offset paging sorted by date (``sort=publication_date:asc``)
+        when running without an API key up to ``PAGE_LIMIT``. Not cached.
+        """
         sep = "&" if "?" in url else "?"
-        first = self.get_json(f"{url}{sep}page=1")
-        if first is None:
-            return [], 0
-        count = first.get("meta", {}).get("count", 0)
-        if count > self.PAGE_LIMIT:
-            if not self.api_key:
-                raise RuntimeError(f"{count:,} results is more than OpenAlex pages without an API key "
-                                   f"({self.PAGE_LIMIT:,}); enable OPENALEX_API_KEY in .env")
-            pages, cursor = [], "*"
+        if self.api_key:
+            pages, cursor, count = [], "*", 0
+            first_page = True
             while cursor:
                 data = self.get_json(f"{url}{sep}cursor={urllib.parse.quote(cursor)}")
-                if data is None or not data.get("results"):
+                if data is None:
+                    if first_page:
+                        return [], 0
                     break
-                pages.append(data["results"])
+                if first_page:
+                    count = data.get("meta", {}).get("count", 0)
+                    first_page = False
+                results = data.get("results") or []
+                if not results:
+                    break
+                pages.append(results)
                 cursor = data.get("meta", {}).get("next_cursor")
         else:
+            sorted_url = url if "sort=" in url else f"{url}{sep}sort=publication_date:asc"
+            ssep = "&" if "?" in sorted_url else "?"
+            first = self.get_json(f"{sorted_url}{ssep}page=1")
+            if first is None:
+                return [], 0
+            count = first.get("meta", {}).get("count", 0)
+            if count > self.PAGE_LIMIT:
+                raise RuntimeError(f"{count:,} results is more than OpenAlex pages without an API key "
+                                   f"({self.PAGE_LIMIT:,}); enable OPENALEX_API_KEY in .env")
             per_page = len(first.get("results", [])) or 1
             pages = [first.get("results", [])]
             for page in range(2, -(-count // per_page) + 1):
-                data = self.get_json(f"{url}{sep}page={page}")
+                data = self.get_json(f"{sorted_url}{ssep}page={page}")
                 if data is None or not data.get("results"):
                     break
                 pages.append(data["results"])
@@ -77,17 +91,15 @@ class OpenAlexClient:
         """One work, fresh from OpenAlex. The single-work endpoint lists every author, where list queries stop at 100."""
         return self.get_json(f"{self.base_url}/works/{work_id}")
 
-    def get_entity(self, entity_id: str) -> dict | None:
+    def get_entity(self, entity_id: str, *, bypass_cache: bool = False) -> dict | None:
         """Fetch a single entity (author, institution, work). Cached, including "not found"; retried on rate limits."""
         if not entity_id:
             return None
         if not entity_id.startswith("http"):
             entity_id = f"{self.base_url}/{entity_id}"
-        with open_cache() as conn:
-            conn.execute("CREATE TABLE IF NOT EXISTS api_cache (url TEXT PRIMARY KEY, response TEXT)")
-            row = conn.execute("SELECT response FROM api_cache WHERE url = ?", (entity_id,)).fetchone()
-            if row:
-                return None if row[0] is None else json.loads(row[0])
+        hit, cached = cache_store.get_cached(entity_id, bypass=bypass_cache)
+        if hit:
+            return cached
         try:
             data = self.get_json(entity_id)
         except (urllib.error.HTTPError, RetriesExhausted) as e:  # leave uncached so the next run asks again
@@ -97,9 +109,4 @@ class OpenAlexClient:
         return data
 
     def _save_cache(self, url: str, response_data):
-        with open_cache() as conn:
-            conn.execute("CREATE TABLE IF NOT EXISTS api_cache (url TEXT PRIMARY KEY, response TEXT)")
-            conn.execute(
-                "INSERT OR REPLACE INTO api_cache (url, response) VALUES (?, ?)",
-                (url, json.dumps(response_data) if response_data is not None else None),
-            )
+        cache_store.set_cached(url, response_data)

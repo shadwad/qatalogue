@@ -2,6 +2,8 @@ import fs from 'fs';
 import path from 'path';
 import { LRUCache } from 'lru-cache';
 import { projectRoot } from './utils';
+import { isSearchWorkerActive, workerEmbedQuery, workerWarmEmbedder } from './searchWorkerClient';
+import type { WorkerEmbeddingConfig } from './searchWorker';
 
 type PipelineOptions = NonNullable<Parameters<typeof import('@huggingface/transformers').pipeline>[2]>;
 type ModelDtype = PipelineOptions['dtype'];
@@ -17,10 +19,22 @@ if (!/^[0-9a-f]{40}$/.test(embeddingConfig.revision ?? '')) {
 /** model@revision, as the pipeline stores it with the paper vectors: the search index must have been built with it. */
 export const embeddingId = `${embeddingConfig.model}@${embeddingConfig.revision}`;
 
+const workerConfig: WorkerEmbeddingConfig = {
+  model: embeddingConfig.model,
+  revision: embeddingConfig.revision,
+  dtype: String(embeddingConfig.dtype),
+  pooling: embeddingConfig.pooling,
+  maxLength: embeddingConfig.maxLength,
+  dim: embeddingConfig.dim,
+  queryPrefix: embeddingConfig.queryPrefix,
+  cacheDir: embeddingConfig.cacheDir,
+  projectRoot,
+};
+
 type Extractor = (texts: string[], opts: Record<string, unknown>) => Promise<{ data: Float32Array; dims: number[] }>;
 let extractor: Promise<Extractor> | null = null;
 
-function loadExtractor(): Promise<Extractor> {
+function loadExtractorInProcess(): Promise<Extractor> {
   if (!extractor) {
     extractor = (async () => {
       const { pipeline, env } = await import('@huggingface/transformers');
@@ -41,16 +55,26 @@ function loadExtractor(): Promise<Extractor> {
 
 const queryCache = new LRUCache<string, Float32Array>({ max: 1000 });
 
-/** L2-normalised query vector (with the model's query instruction prefix). */
+/** L2-normalised query vector (with the model's query instruction prefix), executed off the event loop in searchWorker. */
 export async function embedQuery(text: string): Promise<Float32Array> {
   const cacheKey = text.trim().toLowerCase().replace(/\s+/g, ' ');
   const cached = queryCache.get(cacheKey);
   if (cached) return cached;
-  const ex = await loadExtractor();
-  const out = await ex([embeddingConfig.queryPrefix + text], {
-    pooling: embeddingConfig.pooling, normalize: true, truncation: true, max_length: embeddingConfig.maxLength,
-  });
-  const vec = Float32Array.from(out.data);
+
+  let vec: Float32Array | null = null;
+  try {
+    vec = await workerEmbedQuery(text, workerConfig);
+  } catch (err) {
+    if (isSearchWorkerActive()) throw err;
+    vec = null;
+  }
+  if (!vec) {
+    const ex = await loadExtractorInProcess();
+    const out = await ex([embeddingConfig.queryPrefix + text], {
+      pooling: embeddingConfig.pooling, normalize: true, truncation: true, max_length: embeddingConfig.maxLength,
+    });
+    vec = Float32Array.from(out.data);
+  }
   if (vec.length !== embeddingConfig.dim) {
     throw new Error(`Query embedder returned dim ${vec.length}, config says ${embeddingConfig.dim}`);
   }
@@ -59,5 +83,7 @@ export async function embedQuery(text: string): Promise<Float32Array> {
 }
 
 export function warmEmbedder(): Promise<unknown> {
-  return loadExtractor().catch((err: unknown) => console.error('Query embedder failed to load:', err instanceof Error ? err.message : err));
+  return workerWarmEmbedder(workerConfig)
+    .then(ok => (ok ? undefined : loadExtractorInProcess()))
+    .catch((err: unknown) => console.error('Query embedder failed to load:', err instanceof Error ? err.message : err));
 }

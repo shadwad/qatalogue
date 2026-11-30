@@ -69,22 +69,34 @@ def main():
     seed = cfg["seed"]
 
     log("Loading papers and embeddings…")
-    papers, E = load_papers(Path(args.db), Path(args.serve) if args.serve else None,
-                            embedding.model_id(embedding.load_config(EMBED_CONFIG_PATH)))
+    model_str = embedding.model_id(embedding.load_config(EMBED_CONFIG_PATH))
+    papers, E_raw = load_papers(
+        Path(args.db), Path(args.serve) if args.serve else None, model_str, exclude_out_of_scope=True,
+    )
     if args.embeddings:
         meta = json.loads(Path(args.embeddings).with_suffix(".json").read_text(encoding="utf-8"))
         alt = np.fromfile(args.embeddings, dtype=np.float32).reshape(-1, meta["dim"])
         row = {pid: i for i, pid in enumerate(meta["ids"])}
         keep = [i for i, p in enumerate(papers) if p["id"] in row]
         papers = [papers[i] for i in keep]
-        E = alt[[row[p["id"]] for p in papers]].astype(np.float32)
-        E /= np.linalg.norm(E, axis=1, keepdims=True) + 1e-12
+        E_raw = alt[[row[p["id"]] for p in papers]].astype(np.float32)
+        E_raw /= np.linalg.norm(E_raw, axis=1, keepdims=True) + 1e-12
         emb = {**emb, "model": meta.get("model", args.embeddings)}
+        model_str = emb["model"]
         log(f"  using {emb['model']} vectors for {len(papers):,} papers")
     n = len(papers)
     if n < 500:
         sys.exit(f"Only {n} embedded papers; run `make embed` first.")
-    log(f"  {n:,} papers, dim {E.shape[1]}")
+    geom_cfg = cfg.get("geometry") or {}
+    d0 = int(geom_cfg.get("d0", embedding.DEFAULT_D0))
+    iso_before = embedding.isotropy_stats(E_raw)
+    geom = embedding.fit_geometry(E_raw, d0=d0, model=model_str)
+    E = embedding.transform_embeddings(E_raw, geom)
+    iso_after = embedding.isotropy_stats(E)
+    log(
+        f"  {n:,} papers, dim {E.shape[1]} "
+        f"(isotropy mean cos {iso_before['mean_cos']:.3f} → {iso_after['mean_cos']:.3f} after All-but-the-Top d0={geom['d0']})"
+    )
 
     log("Metadata tokens…")
     toks, df, display, meta_vecs = build_metadata(papers, g)
@@ -145,7 +157,10 @@ def main():
         subs = []
         for s in range(int(sl.max()) + 1):
             smem = mem[sl == s]
-            sp = profile(smem, papers, E, toks, df, n, display, probes_by_paper, probe_labels, recent_year)
+            sp = profile(
+                smem, papers, E, toks, df, n, display, probes_by_paper, probe_labels, recent_year,
+                parent_members=mem,
+            )
             sp.update({"id": f"{tid}.{s + 1}", "draft_name": draft_name(sp),
                        "stability": round(float(sstab[s]) if s < len(sstab) and sstab[s] == sstab[s] else 1.0, 3)})
             subs.append(sp)
@@ -186,8 +201,14 @@ def main():
             "papers": n, "model": emb["model"], "edges": G.ecount(), "metadata_reordered": round(reordered, 4),
             "topic_resolution": top_res, "recent_year": recent_year, "seconds": round(seconds, 1),
             "quick": args.quick,
+            "geometry_d0": geom["d0"],
+            "isotropy_before": iso_before,
+            "isotropy_after": iso_after,
         },
         "params": cfg,
+        # The centering this run used. It stays in this file: data/topics/embedding_geometry.json is assign_topics.py's,
+        # and the merge reads it.
+        "geometry": geom,
         "scan": {"topics": top_scan},
         "topics": topics_out,
         "platforms": platforms,

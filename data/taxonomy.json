@@ -41,7 +41,7 @@
      "name": "Causal structure & reference frames",
      "definition": "Indefinite causal order, the quantum switch, process matrices, and quantum reference frames",
      "rules": {
-      "keywords": "indefinite causal|quantum switch|process matri|causal (order|structure|model)|reference frame"
+      "keywords": "indefinite causal|quantum switch|process matri|causal (order|structure|model)|quantum reference frame|reference frame (?:alignment|sharing|degradation|resource|transformation)"
      },
      "clusters": [
       "T07.7"
@@ -81,7 +81,7 @@
      "name": "Resource theories",
      "definition": "Coherence and entanglement as resources, distillation, and LOCC transformations",
      "rules": {
-      "keywords": "resource theor|entanglement distillation|coherence (measure|distillation)|incoherent operation|\\blocc\\b|local operations and classical communication|catalys"
+      "keywords": "resource theor|entanglement distillation|coherence (measure|distillation)|incoherent operation|\\blocc\\b|local operations and classical communication|(?:quantum|entanglement|coherence|thermodynamic) catalys|catalytic (?:transformation|conversion|state|quantum|entanglement|coherence|resource)"
      },
      "clusters": [
       "T07.3"
@@ -143,7 +143,7 @@
      "name": "Bell nonlocality",
      "definition": "Bell and CHSH inequalities, network nonlocality, and nonlocal correlations",
      "rules": {
-      "keywords": "bell (inequalit|nonlocality|test|violation)|\\bchsh\\b|nonlocal correlation|network nonlocality|local hidden variable|hardy"
+      "keywords": "bell (inequalit|nonlocality|test|violation)|\\bchsh\\b|nonlocal correlation|network nonlocality|local hidden variable|hardy(?:'?s)? (?:paradox|nonlocality|test|inequalit|state|argument)"
      },
      "clusters": [
       "T07.2"
@@ -582,7 +582,7 @@
      "name": "Topological phases",
      "definition": "Topological bands, edge states, quantum Hall physics, anyons, Majorana modes, and topological order",
      "rules": {
-      "keywords": "topological (phase|insulator|order|edge|invariant|superconduct)|chern (number|insulator)|edge state|quantum hall|anyon|majorana|su-schrieffer-heeger|\\bssh model|symmetry.protected topological|fracton|berry curvature|synthetic gauge|artificial gauge"
+      "keywords": "topological (phase|insulator|order|edge|invariant|superconduct)|chern (number|insulator)|edge state|quantum hall|\\banyons?\\b|\\banyonic\\b|majorana|su-schrieffer-heeger|\\bssh model|symmetry.protected topological|fracton|berry curvature|synthetic gauge|artificial gauge"
      },
      "clusters": [
       "T02.2"
@@ -658,7 +658,7 @@
      "name": "Bose gases & condensates",
      "definition": "Superfluidity, vortices, solitons, spinor and spin–orbit-coupled condensates, dipolar gases, droplets, and supersolids",
      "rules": {
-      "keywords": "bose.einstein condensat|superfluid|quantized vorti|vortex (lattice|dipole|ring|nucleation|dynamics|reconnection)|vortices in (a |the )?(bose|condensate|superfluid)|(dark|bright|matter.wave) soliton|gross.pitaevskii|spinor (bose|condensate|gas)|spin.orbit.coupled (bose|condensate|gas)|bose gas|bose mixture|bose polaron|quantum turbulence|tonks|lieb.liniger|atom laser|bose.hubbard|dipolar (bose|condensate|gas|quantum gas|atoms|supersolid)|supersolid|quantum droplet|self.bound droplet|roton|magnetic atoms|dysprosium|erbium atoms|lee.huang.yang"
+      "keywords": "bose.einstein condensat|superfluid|quantized vorti|vortex (lattice|dipole|ring|nucleation|dynamics|reconnection)|vortices in (a |the )?(bose|condensate|superfluid)|(dark|bright|matter.wave) soliton|gross.pitaevskii|spinor (bose|condensate|gas)|spin.orbit.coupled (bose|condensate|gas)|bose gas|bose mixture|bose polaron|quantum turbulence|tonks|lieb.liniger|atom laser|bose.hubbard|dipolar (bose|condensate|gas|quantum gas|atoms|supersolid)|supersolid|quantum droplet|self.bound droplet|\\brotons?\\b|magnetic atoms|dysprosium|erbium atoms|lee.huang.yang"
      },
      "clusters": [],
      "area_clusters": [
@@ -812,7 +812,7 @@
      "name": "Photon sources & entanglement",
      "definition": "Down-conversion, four-wave mixing, quantum-dot emitters, Hong–Ou–Mandel interference, and integrated photonics",
      "rules": {
-      "keywords": "parametric down.conversion|spdc|photon pair|entangled photon|hong.ou.mandel|single.photon (source|emitter|emission)|four.wave mixing|biphoton|polarization entanglement|time.bin|frequency.bin|indistinguishab|quantum dot.*(single.photon|photon source|entangled photon)|integrated (quantum )?photonic|photonic (chip|integrated circuit)"
+      "keywords": "parametric down.conversion|\\bspdc\\b|photon pair|entangled photon|hong.ou.mandel|single.photon (source|emitter|emission)|four.wave mixing|biphoton|polarization entanglement|time.bin|frequency.bin|indistinguishab|quantum dot.*(single.photon|photon source|entangled photon)|integrated (quantum )?photonic|photonic (chip|integrated circuit)"
      },
      "clusters": [
       "T01.3"
@@ -1289,7 +1289,7 @@
      "name": "Superconducting devices",
      "definition": "Josephson junctions and arrays, parametric amplifiers, single-photon detectors, and cryoelectronics",
      "rules": {
-      "keywords": "josephson (junction|parametric|traveling)|parametric amplifier|traveling.wave parametric|kinetic inductance|nanowire single.photon detector|\\bsnspd\\b|transition.edge sensor|andreev|squid|cryogenic (electronics|link)"
+      "keywords": "josephson (junction|parametric|traveling)|parametric amplifier|traveling.wave parametric|kinetic inductance|nanowire single.photon detector|\\bsnspd\\b|transition.edge sensor|andreev|\\bsquids?\\b|cryogenic (electronics|link)"
      },
      "clusters": [],
      "area_clusters": [
@@ -1340,7 +1340,16 @@
     ],
     "keywords": "rydberg|optical tweezer|neutral.atom|optical lattice|atom array",
     "arxiv": [],
-    "text": "rydberg|optical tweezer|neutral.atom|atom arrays?|optical lattice"
+    "text": "rydberg|optical tweezer|neutral.atom|atom arrays?|optical lattice",
+    "fallback_rules": [
+     {
+      "label": "cold-atom keywords",
+      "include": [
+       "ultracold|optical lattice|optical tweezer|rydberg (atom|array)|quantum gas|fermi gas|bose gas|bose.einstein condensat|bose.hubbard|atom array|cold atom|magneto.optical trap"
+      ],
+      "exclude": "polariton|exciton|photon condensate|fluid of light|plasmon"
+     }
+    ]
    }
   },
   {
@@ -1386,7 +1395,17 @@
     "arxiv": [
      "cond-mat.mes-hall"
     ],
-    "text": "quantum dots?|spin qubits?|silicon (qubit|quantum)|donor spin|electron spin qubit|hole spin"
+    "text": "quantum dots?|spin qubits?|silicon (qubit|quantum)|donor spin|electron spin qubit|hole spin",
+    "fallback_rules": [
+     {
+      "label": "quantum-dot keywords",
+      "include": [
+       "quantum dot",
+       "single.photon|photon|emitter|waveguide|fluorescence|spin"
+      ],
+      "exclude": "light.emitting|laser"
+     }
+    ]
    }
   },
   {
@@ -1415,7 +1434,7 @@
      "Topological quantum computer",
      "Anyon"
     ],
-    "keywords": "majorana|anyon|topological qubit|topological quantum comput",
+    "keywords": "majorana|\\banyons?\\b|\\banyonic\\b|topological qubit|topological quantum comput",
     "arxiv": [],
     "text": "majorana|non.abelian anyons?|topological qubits?|topological quantum comput"
    }

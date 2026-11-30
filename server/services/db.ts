@@ -2,6 +2,9 @@ import Database from 'better-sqlite3';
 import fs from 'fs';
 import path from 'path';
 import { projectRoot } from './paths';
+import { SCHEMA_VERSION } from './schemaVersion';
+
+export { SCHEMA_VERSION };
 
 export const dbPath = path.resolve(
   process.env.DB_PATH || path.join(projectRoot, 'data', 'serve.db'),
@@ -17,13 +20,29 @@ type Db = ReturnType<typeof Database>;
  * cache built from the old data. Routes keep their `const db = getDb()`.
  */
 const CHECK_EVERY_MS = 1000;
+// A file whose schema version is not SCHEMA_VERSION is refused: at startup with an error, and when it replaces the served
+// file by keeping the previous one.
 let current: Db | null = null;
 let identity = '';
+let refused = '';
 let generated = new Date(0);
 let generation = 0;
 let lastCheck = 0;
-const tableCache = new Map<string, boolean>();
 const listeners: Array<() => void> = [];
+
+const NON_NFKD_LATIN_DB: Record<string, string> = {
+  ø: 'o', ł: 'l', ß: 'ss', đ: 'd', ð: 'd', æ: 'ae', œ: 'oe', þ: 'th', ı: 'i', ħ: 'h',
+};
+const NON_NFKD_RE_DB = /[øłßđðæœþıħ]/g;
+
+function foldSearchSql(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  return String(value)
+    .toLowerCase()
+    .replace(NON_NFKD_RE_DB, ch => NON_NFKD_LATIN_DB[ch] ?? ch)
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '');
+}
 
 /** Runs `fn` after the server has switched to a new serve.db (not on the first connection). */
 export function onDatabaseChange(fn: () => void): void {
@@ -36,26 +55,30 @@ export function databaseGeneration(): number {
   return generation;
 }
 
-/** Cached check for whether `name` exists as a table in the active serve.db. */
-export function hasTable(name: string): boolean {
-  refresh();
-  const cached = tableCache.get(name);
-  if (cached !== undefined) return cached;
-  const exists = Boolean(current?.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name));
-  tableCache.set(name, exists);
-  return exists;
-}
-
 /** When the database being served was built (the file's modification time). */
 export function databaseGeneratedAt(): Date {
   refresh();
   return generated;
 }
 
+function schemaVersionOf(conn: Db): number {
+  try {
+    const row = conn.prepare('SELECT schema_version FROM performance_summary_meta LIMIT 1').get() as { schema_version?: unknown } | undefined;
+    return typeof row?.schema_version === 'number' ? row.schema_version : 0;
+  } catch {
+    return 0;
+  }
+}
+
 function configureReadonlyConnection(conn: Db): void {
   conn.pragma('temp_store = MEMORY');
   conn.pragma('cache_size = -65536');
-  conn.pragma('mmap_size = 268435456');
+  conn.pragma('mmap_size = 536870912');
+  conn.function('fold_search', { deterministic: true }, foldSearchSql);
+  conn.function('log1p', { deterministic: true }, (x: unknown) => {
+    const n = Number(x);
+    return Number.isFinite(n) && n > 0 ? Math.log1p(n) : 0;
+  });
 }
 
 function refresh(): void {
@@ -71,7 +94,7 @@ function refresh(): void {
     throw new Error(`Failed to connect to SQLite database at ${dbPath}: ${detail}`);
   }
   const id = `${stat.ino}:${stat.size}:${stat.mtimeMs}`;
-  if (current && id === identity) return;
+  if (current && (id === identity || id === refused)) return;
   let next: Db;
   try {
     next = new Database(dbPath, { readonly: true });
@@ -89,16 +112,25 @@ function refresh(): void {
     }
     throw new Error(`Failed to connect to SQLite database at ${dbPath}: ${detail}`);
   }
+  const version = schemaVersionOf(next);
+  if (version !== SCHEMA_VERSION) {
+    next.close();
+    const message = `${dbPath} has schema version ${version}; this server reads version ${SCHEMA_VERSION}. Rebuild it with \`make all\` (or run the server that matches it).`;
+    if (!current) throw new Error(message);
+    refused = id; // ask again only when the file changes
+    console.warn(`${message} Still serving the previous database.`);
+    return;
+  }
   const previous = current;
   current = next;
   identity = id;
+  refused = '';
   generated = stat.mtime;
   if (!previous) {
     console.log('Connected to SQLite database at', dbPath);
     return;
   }
   generation += 1;
-  tableCache.clear();
   try {
     previous.close();
   } catch (error) {
@@ -134,8 +166,8 @@ export function closeDb(): void {
   const prev = current;
   current = null;
   identity = '';
+  refused = '';
   lastCheck = 0;
-  tableCache.clear();
   if (!prev) return;
   try {
     prev.close();

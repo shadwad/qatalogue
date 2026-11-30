@@ -9,6 +9,7 @@ from pathlib import Path
 
 DEFAULT_PATH = Path(__file__).resolve().parents[2] / "data" / "suppressions.json"
 ORCID_RE = re.compile(r"(\d{4}-\d{4}-\d{4}-\d{3}[\dXx])")
+_SPLIT_SUFFIX_RE = re.compile(r"_SPLIT_\d+$")
 ENTRY_KEYS = {"orcid", "openalex", "note"}
 
 
@@ -29,6 +30,12 @@ def normalise_openalex(value) -> str | None:
         return None
     token = value.strip().rstrip("/").rsplit("/", 1)[-1].upper()
     return token if token and not any(c.isspace() for c in token) else None
+
+
+def base_openalex_id(value) -> str | None:
+    """Base OpenAlex author id with any `_split_N` suffix stripped (so split records match base suppressions)."""
+    token = normalise_openalex(value)
+    return _SPLIT_SUFFIX_RE.sub("", token) if token else None
 
 
 @dataclass(frozen=True)
@@ -73,10 +80,33 @@ def load(path: Path | None = None) -> Suppressions:
     return Suppressions(entries)
 
 
+def _load_cleared_orcids(conn, table: str) -> dict[str, set[str]]:
+    """Map author_id -> normalized pre-cleared ORCIDs from `cleared_orcids` in the same schema as `table`, if present."""
+    if "." in table:
+        schema_prefix = table.split(".", 1)[0]
+        master_table = f"{schema_prefix}.sqlite_master"
+        cleared_table = f"{schema_prefix}.cleared_orcids"
+    else:
+        master_table = "sqlite_master"
+        cleared_table = "cleared_orcids"
+    has_cleared = conn.execute(
+        f"SELECT 1 FROM {master_table} WHERE type = 'table' AND name = 'cleared_orcids'"
+    ).fetchone()
+    if not has_cleared:
+        return {}
+    by_author: dict[str, set[str]] = {}
+    for author_id, orcid in conn.execute(f"SELECT author_id, orcid FROM {cleared_table}"):
+        norm = normalise_orcid(orcid)
+        if author_id and norm:
+            by_author.setdefault(author_id, set()).add(norm)
+    return by_author
+
+
 def suppressed_ids(conn, suppressions: Suppressions | None = None, table: str = "authors") -> tuple[set[str], int]:
     """(canonical author ids to hide, number of entries that matched no record) for a staging-shaped `table` of
-    authors(author_id, orcid, canonical_author_id). A record matches by its ORCID or its id; the person hidden is the
-    one it is merged into, so every record of that person goes with it."""
+    authors(author_id, orcid, canonical_author_id). A record matches by its ORCID (including pre-cleared ORCIDs in
+    `cleared_orcids`) or its OpenAlex id (including `_split_N` descendants of a suppressed base id); the person hidden
+    is the one it is merged into, so every record of that person goes with it."""
     sup = suppressions if suppressions is not None else load()
     by_orcid: dict[str, list[int]] = {}
     by_id: dict[str, list[int]] = {}
@@ -89,8 +119,20 @@ def suppressed_ids(conn, suppressions: Suppressions | None = None, table: str = 
     matched: set[int] = set()
     if not sup.entries:
         return hidden, 0
+    cleared_by_author = _load_cleared_orcids(conn, table) if by_orcid else {}
     for author_id, orcid, canonical in conn.execute(f"SELECT author_id, orcid, canonical_author_id FROM {table}"):
-        hits = set(by_orcid.get(normalise_orcid(orcid), ())) | set(by_id.get(normalise_openalex(author_id), ()))
+        hits: set[int] = set()
+        norm_o = normalise_orcid(orcid)
+        if norm_o:
+            hits.update(by_orcid.get(norm_o, ()))
+        for cleared_o in cleared_by_author.get(author_id, ()):
+            hits.update(by_orcid.get(cleared_o, ()))
+        norm_aid = normalise_openalex(author_id)
+        if norm_aid:
+            hits.update(by_id.get(norm_aid, ()))
+            base_aid = base_openalex_id(norm_aid)
+            if base_aid and base_aid != norm_aid:
+                hits.update(by_id.get(base_aid, ()))
         if hits:
             matched |= hits
             hidden.add(canonical or author_id)
@@ -103,7 +145,11 @@ def apply_to_served_authors(serve_conn, table: str = "staging.authors") -> int:
     ids, _unmatched = suppressed_ids(serve_conn, table=table)
     if not ids:
         return 0
+    cols = {r[1] for r in serve_conn.execute("PRAGMA main.table_info(authors)")}
+    alias_clause = ", search_aliases = NULL" if "search_aliases" in cols else ""
     serve_conn.executemany(
-        "UPDATE main.authors SET name = NULL, orcid = NULL, latest_affiliation = NULL, latest_location_code = NULL,"
-        " is_placeholder = 1 WHERE author_id = ?", [(i,) for i in sorted(ids)])
+        f"UPDATE main.authors SET name = NULL, orcid = NULL, latest_affiliation = NULL, latest_location_code = NULL"
+        f"{alias_clause}, is_placeholder = 1 WHERE author_id = ?",
+        [(i,) for i in sorted(ids)],
+    )
     return len(ids)

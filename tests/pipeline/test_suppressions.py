@@ -82,8 +82,13 @@ class Suppressed(unittest.TestCase):
             db.close()
 
     def assert_alice_is_not_listed(self, db):
-        self.assertEqual(db.execute("SELECT name, orcid, latest_affiliation, latest_location_code, is_placeholder"
-                                    " FROM authors WHERE author_id = 'A'").fetchone(), (None, None, None, None, 1))
+        self.assertEqual(
+            db.execute(
+                "SELECT name, orcid, latest_affiliation, latest_location_code, search_aliases, is_placeholder"
+                " FROM authors WHERE author_id = 'A'"
+            ).fetchone(),
+            (None, None, None, None, None, 1),
+        )
         self.assertEqual(db.execute("SELECT COUNT(*) FROM authors_fts WHERE author_id = 'A'").fetchone()[0], 0)
         self.assertEqual(db.execute("SELECT COUNT(*) FROM performance_summary WHERE entity_type = 'researcher'"
                                     " AND entity_id = 'A'").fetchone()[0], 0)
@@ -121,6 +126,21 @@ class Suppressed(unittest.TestCase):
         self.assertEqual(db.execute("SELECT faculty_count FROM performance_summary WHERE entity_type = 'institution'"
                                     " AND entity_id = 'I1' AND year = 2024").fetchone()[0], 1)  # B only; was A and B
 
+    def test_split_author_records_match_base_openalex_id(self):
+        with get_staging_connection() as conn:
+            conn.execute("INSERT INTO authors (author_id, name, canonical_author_id) VALUES ('A5012345678_split_1', 'Split Alice', 'A')")
+            conn.commit()
+        db = self.built({"openalex": "https://openalex.org/A5012345678"})
+        self.assert_alice_is_not_listed(db)
+
+    def test_pre_cleared_orcid_still_triggers_suppression(self):
+        with get_staging_connection() as conn:
+            conn.execute("UPDATE authors SET orcid = NULL WHERE author_id = 'A2'")
+            conn.execute("INSERT INTO cleared_orcids (author_id, orcid, reason) VALUES ('A2', ?, 'manual')", (ORCID,))
+            conn.commit()
+        db = self.built({"orcid": ORCID})
+        self.assert_alice_is_not_listed(db)
+
 
 class Checked(unittest.TestCase):
     def setUp(self):
@@ -154,6 +174,17 @@ class Checked(unittest.TestCase):
     def test_an_invalid_list_fails_the_check(self):
         failures, _ = self.run_check([], [{"orchid": ORCID}])
         self.assertEqual(len(failures), 1)
+
+    def test_retained_search_aliases_on_suppressed_author_fails_check(self):
+        os.environ["SUPPRESSIONS_PATH"] = write_entries({"orcid": ORCID})
+        build().close()
+        with sqlite3.connect(SERVE_TMP_PATH) as sconn:
+            sconn.execute("UPDATE authors SET search_aliases = 'alice smith' WHERE author_id = 'A'")
+            sconn.commit()
+        failures, notes = [], []
+        with get_staging_connection() as staging, sqlite3.connect(f"file:{SERVE_TMP_PATH}?mode=ro", uri=True) as serve:
+            check_build.check_suppressions(staging, serve, failures, notes, public_dir=PUBLIC_DIR)
+        self.assertTrue(any("still have a name" in f for f in failures), failures)
 
 
 if __name__ == "__main__":
