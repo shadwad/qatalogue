@@ -3,39 +3,110 @@ import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
 import { defineConfig, loadEnv, type HtmlTagDescriptor, type Plugin } from 'vite';
+import {
+  buildJsonLd,
+  buildLlmsTxt,
+  buildRobotsTxt,
+  buildSitemapXml,
+  formatYearRange,
+  normalizeSiteUrl,
+  serializeJsonLd,
+  type CorpusVenueInfo,
+  type SiteMetadataInput,
+} from './shared/siteMetadata';
 
-// Inject __VENUE_COUNT__ from SCOPE_PATH, or from the built corpus (public/config/corpus.json), falling back to scope.json.
-function venueCount(scopePath?: string): Plugin {
-  return {
-    name: 'qatalogue-venue-count',
-    transformIndexHtml(html) {
-      let count = 'selected';
-      const candidates = scopePath
-        ? [scopePath]
-        : ['public/config/corpus.json', 'pipeline/config/scope.json'];
-      for (const rel of candidates) {
-        try {
-          const parsed = JSON.parse(fs.readFileSync(path.resolve(__dirname, rel), 'utf8'));
-          if (Array.isArray(parsed?.venues) && parsed.venues.length > 0) {
-            count = String(parsed.venues.length);
-            break;
-          }
-        } catch {
-          // Try the next candidate; without any file the descriptions say "selected venues".
-        }
-      }
-      return html.replaceAll('__VENUE_COUNT__', count);
-    },
-  };
+interface LoadedCorpus {
+  yearStart?: number;
+  yearEnd?: number;
+  venues: CorpusVenueInfo[];
 }
 
-// Inject optional canonical, OpenGraph, and touch icon tags.
-function siteUrl(address: string): Plugin {
-  const url = address.replace(/\/+$/, '');
+function loadCorpusInfo(scopePath?: string): LoadedCorpus {
+  const candidates = scopePath
+    ? [scopePath]
+    : ['public/config/corpus.json', 'pipeline/config/scope.json'];
+  for (const rel of candidates) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(path.resolve(__dirname, rel), 'utf8')) as {
+        years?: { start?: unknown; end?: unknown };
+        venues?: unknown;
+      };
+      const venues: CorpusVenueInfo[] = Array.isArray(parsed?.venues)
+        ? parsed.venues
+          .filter((v): v is { name: string; requires_topic_filter?: boolean } =>
+            Boolean(v && typeof v === 'object' && typeof (v as { name?: unknown }).name === 'string'))
+          .map(v => ({
+            name: v.name,
+            requires_topic_filter: typeof v.requires_topic_filter === 'boolean' ? v.requires_topic_filter : undefined,
+          }))
+        : [];
+      const yearStart = typeof parsed?.years?.start === 'number' ? parsed.years.start : undefined;
+      const yearEnd = typeof parsed?.years?.end === 'number' ? parsed.years.end : undefined;
+      if (venues.length > 0 || yearStart !== undefined || yearEnd !== undefined) {
+        return { yearStart, yearEnd, venues };
+      }
+    } catch {
+      // Try the next candidate.
+    }
+  }
+  return { venues: [] };
+}
+
+function readSiteConfig(): Record<string, unknown> {
+  const file = path.resolve(__dirname, 'site.config.json');
+  if (!fs.existsSync(file)) return {};
+  try {
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {};
+  } catch (error) {
+    throw new Error(`site.config.json is not valid JSON (${error instanceof Error ? error.message : String(error)}).`);
+  }
+}
+
+function siteMetadata(
+  address: string,
+  scopePath: string | undefined,
+  version: string,
+  siteCfg: Record<string, unknown>,
+): Plugin {
+  const url = normalizeSiteUrl(address);
+  const rawRepo = siteCfg.repositoryUrl;
+  const repositoryUrl = typeof rawRepo === 'string' && /^https?:\/\/\S+$/i.test(rawRepo.trim())
+    ? rawRepo.trim()
+    : undefined;
+
+  const metadataInput = (): { input: SiteMetadataInput; corpus: LoadedCorpus; hasSocialPreview: boolean } => {
+    const corpus = loadCorpusInfo(scopePath);
+    const hasSocialPreview = fs.existsSync(path.resolve(__dirname, 'public', 'social-preview.png'));
+    return {
+      corpus,
+      hasSocialPreview,
+      input: {
+        siteUrl: url,
+        version,
+        yearStart: corpus.yearStart,
+        yearEnd: corpus.yearEnd,
+        venues: corpus.venues,
+        hasSocialPreview,
+        repositoryUrl,
+      },
+    };
+  };
+
   return {
-    name: 'qatalogue-site-url',
+    name: 'qatalogue-site-metadata',
     transformIndexHtml(html) {
-      const tags: HtmlTagDescriptor[] = [];
+      const { corpus, hasSocialPreview, input } = metadataInput();
+      const count = corpus.venues.length > 0 ? String(corpus.venues.length) : 'selected';
+      const yearRange = formatYearRange(corpus.yearStart, corpus.yearEnd);
+      const yearRangeSuffix = yearRange ? ` (${yearRange})` : '';
+      const replaced = html
+        .replaceAll('__VENUE_COUNT__', count)
+        .replaceAll('__YEAR_RANGE_SUFFIX__', yearRangeSuffix);
+
+      const tags: HtmlTagDescriptor[] = [
+        { tag: 'meta', attrs: { property: 'og:site_name', content: 'Qatalogue' }, injectTo: 'head' },
+      ];
       if (fs.existsSync(path.resolve(__dirname, 'public', 'apple-touch-icon.png'))) {
         tags.push({ tag: 'link', attrs: { rel: 'apple-touch-icon', href: '/apple-touch-icon.png' }, injectTo: 'head' });
       }
@@ -45,7 +116,7 @@ function siteUrl(address: string): Plugin {
           { tag: 'meta', attrs: { property: 'og:url', content: `${url}/` }, injectTo: 'head' },
         );
       }
-      if (fs.existsSync(path.resolve(__dirname, 'public', 'social-preview.png'))) {
+      if (hasSocialPreview) {
         const image = `${url}/social-preview.png`;
         tags.push(
           { tag: 'meta', attrs: { property: 'og:image', content: image }, injectTo: 'head' },
@@ -58,23 +129,24 @@ function siteUrl(address: string): Plugin {
       } else {
         tags.push({ tag: 'meta', attrs: { name: 'twitter:card', content: 'summary' }, injectTo: 'head' });
       }
-      return {
-        html,
-        tags,
-      };
+      tags.push({
+        tag: 'script',
+        attrs: { type: 'application/ld+json' },
+        children: serializeJsonLd(buildJsonLd(input)),
+        injectTo: 'head',
+      });
+      return { html: replaced, tags };
+    },
+    generateBundle() {
+      const { input } = metadataInput();
+      this.emitFile({ type: 'asset', fileName: 'robots.txt', source: buildRobotsTxt(url) });
+      this.emitFile({ type: 'asset', fileName: 'llms.txt', source: buildLlmsTxt(input) });
+      const sitemap = buildSitemapXml(url);
+      if (sitemap) {
+        this.emitFile({ type: 'asset', fileName: 'sitemap.xml', source: sitemap });
+      }
     },
   };
-}
-
-// Load optional site.config.json overrides if present.
-function siteConfig(): unknown {
-  const file = path.resolve(__dirname, 'site.config.json');
-  if (!fs.existsSync(file)) return {};
-  try {
-    return JSON.parse(fs.readFileSync(file, 'utf8'));
-  } catch (error) {
-    throw new Error(`site.config.json is not valid JSON (${error instanceof Error ? error.message : String(error)}).`);
-  }
 }
 
 function omitGeneratedPublic(): Plugin {
@@ -96,18 +168,19 @@ function omitGeneratedPublic(): Plugin {
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, __dirname, '');
+  const version = String(JSON.parse(fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf8')).version);
+  const siteCfg = readSiteConfig();
   return {
-    plugins: [react(), tailwindcss(), venueCount(env.SCOPE_PATH || undefined), siteUrl(env.SITE_URL ?? ''), omitGeneratedPublic()],
+    plugins: [react(), tailwindcss(), siteMetadata(env.SITE_URL ?? '', env.SCOPE_PATH || undefined, version, siteCfg), omitGeneratedPublic()],
     build: {
       outDir: 'dist/client',
       emptyOutDir: true,
       // The 50m world-atlas land topology (~545 kB raw) is lazy-loaded only for Map view.
       chunkSizeWarningLimit: 600,
     },
-    // App version and optional site config constants.
     define: {
-      __APP_VERSION__: JSON.stringify(JSON.parse(fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf8')).version),
-      __SITE_CONFIG__: JSON.stringify(siteConfig()),
+      __APP_VERSION__: JSON.stringify(version),
+      __SITE_CONFIG__: JSON.stringify(siteCfg),
     },
   };
 });

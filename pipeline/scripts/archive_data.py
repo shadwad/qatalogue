@@ -4,7 +4,7 @@ Move generated pipeline databases, summaries, and logs into an external timestam
 with SHA-256 verification and MANIFEST.txt before starting a fresh build.
 
   MOVED    data/*.db* (including -wal/-shm/.bak/.tmp*), public/default-*.json.gz, logs/*
-  COPIED   public/config/{venues,corpus,taxonomy}.json, topic reports/models, inputs & config files
+  COPIED   public/config/{venues,corpus,taxonomy,location_mapping}.json, topic reports/models, inputs & config files
   LEFT     .env, data/models, data/reference.db (the offline reference data `make offline-data` keeps current) and
            source input files (use --keep-cache to also leave data/api_cache.db)
 
@@ -27,6 +27,7 @@ ROOT = Path(__file__).resolve().parents[2]
 MOVE = ["data/*.db", "data/*.db-wal", "data/*.db-shm", "data/*.bak", "data/*.tmp*", "data/*.db.tmp*",
         "public/default-*.json.gz", "public/*.tmp", "public/config/*.tmp", "logs/*"]
 COPY = ["public/config/venues.json", "public/config/corpus.json", "public/config/taxonomy.json",
+        "public/config/location_mapping.json",
         "data/topics/assignment_model.json", "data/topics/embedding_geometry.json",
         "data/topics/assignment_report.md", "data/topics/scope_report.md",
         "data/topics/scope_counts_report.md", "data/topics/article_types_report.md",

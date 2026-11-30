@@ -13,6 +13,8 @@ logs/
 site.config*.json
 !site.config.example.json
 public/*.png
+public/social-preview.svg
+deploy/
 
 # Generated pipeline data, caches & reports
 *.db

@@ -2,6 +2,17 @@
 
 All notable changes to Qatalogue are documented in this file.
 
+## [0.2.1] - 2026-11-30
+
+### Added
+- **Site metadata & discovery (`shared/siteMetadata.ts`, `vite.config.ts`):** Emits `robots.txt` and `llms.txt` on build (plus `sitemap.xml` when `SITE_URL` is set), injects `og:site_name` and `schema.org` `WebApplication` + `Dataset` JSON-LD into `index.html`, and adds a `<noscript>` overview with `data-nosnippet` on the loading fallback.
+- **Response headers (`server/app.ts`):** Sends `X-Robots-Tag: noindex, nofollow` on `/api`, `/default-summary/:view.json.gz`, and `/config` responses, and `Cache-Control: no-cache` on `robots.txt`, `sitemap.xml`, and `llms.txt`.
+- **Footer polish (`SiteFooter.tsx`):** Adds an external-link icon and screen-reader notice to the GitHub repository link.
+
+### Changed
+- **`.gitignore`:** Ignores deploy-overlay artifacts (`deploy/`, `public/social-preview.svg`) alongside local runtime config (`site.config*.json`, `public/*.png`).
+- **Pipeline maintenance:** `make import` now forwards `$(ARGS)` to `import.py` (supporting `make import ARGS=--refresh`), and `archive_data.py` copies `public/config/location_mapping.json` alongside the other served config files.
+
 ## [0.2.0] - 2026-11-30
 
 ### Added

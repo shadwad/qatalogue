@@ -40,6 +40,7 @@ async function request<T = Record<string, unknown>>(urlPath: string, init?: Requ
 test('GET /api/meta and unknown /api route return valid JSON', async () => {
   const meta = await request<{ year_min: number; year_max: number; totals: { institution: number; researcher: number; paper: number } }>('/api/meta');
   assert.equal(meta.status, 200);
+  assert.equal(meta.headers.get('x-robots-tag'), 'noindex, nofollow');
   assert.equal(meta.body.year_min, 2023);
   assert.equal(meta.body.year_max, 2024);
   assert.equal(meta.body.totals.institution, 3);
@@ -48,10 +49,12 @@ test('GET /api/meta and unknown /api route return valid JSON', async () => {
 
   const missing = await request('/api/does-not-exist');
   assert.equal(missing.status, 404);
+  assert.equal(missing.headers.get('x-robots-tag'), 'noindex, nofollow');
   assert.deepEqual(missing.body, { error: 'Not found' });
 
   const badSummary = await request('/default-summary/unknown.json.gz');
   assert.equal(badSummary.status, 404);
+  assert.equal(badSummary.headers.get('x-robots-tag'), 'noindex, nofollow');
   assert.deepEqual(badSummary.body, { error: 'Unknown default summary view' });
 });
 
@@ -59,6 +62,7 @@ test('GET /default-summary/:view.json.gz returns 404 when unbuilt and negotiates
   for (const view of ['institutions', 'researchers'] as const) {
     const missing = await request(`/default-summary/${view}.json.gz`);
     assert.equal(missing.status, 404);
+    assert.equal(missing.headers.get('x-robots-tag'), 'noindex, nofollow');
     assert.deepEqual(missing.body, { error: 'Default summary unavailable' });
   }
 
@@ -75,6 +79,7 @@ test('GET /default-summary/:view.json.gz returns 404 when unbuilt and negotiates
     assert.equal(gzipped.headers['content-encoding'], 'gzip');
     assert.equal(gzipped.headers['cache-control'], 'no-cache');
     assert.equal(gzipped.headers['vary'], 'Accept-Encoding');
+    assert.equal(gzipped.headers['x-robots-tag'], 'noindex, nofollow');
     assert.deepEqual(JSON.parse(gunzipSync(gzipped.raw).toString('utf8')), payload);
 
     const plain = await rawGet(`/default-summary/${view}.json.gz`, 'identity');
@@ -82,6 +87,7 @@ test('GET /default-summary/:view.json.gz returns 404 when unbuilt and negotiates
     assert.equal(plain.headers['content-encoding'], undefined);
     assert.equal(plain.headers['cache-control'], 'no-cache');
     assert.equal(plain.headers['vary'], 'Accept-Encoding');
+    assert.equal(plain.headers['x-robots-tag'], 'noindex, nofollow');
     assert.deepEqual(JSON.parse(plain.raw.toString('utf8')), payload);
   }
 });
@@ -363,6 +369,9 @@ test('/api/meta reports generated_at matching DB mtime, placeholder authors are 
   fs.mkdirSync(clientDir, { recursive: true });
   fs.mkdirSync(configPublicDir, { recursive: true });
   fs.writeFileSync(path.join(clientDir, 'index.html'), '<!doctype html><html><body>SPA_SHELL</body></html>');
+  fs.writeFileSync(path.join(clientDir, 'robots.txt'), 'User-agent: *\nAllow: /\n');
+  fs.writeFileSync(path.join(clientDir, 'sitemap.xml'), '<urlset></urlset>\n');
+  fs.writeFileSync(path.join(clientDir, 'llms.txt'), '# Qatalogue\n');
   fs.writeFileSync(path.join(distDir, 'server.cjs'), '// SERVER_BUNDLE_SECRET');
   fs.writeFileSync(path.join(distDir, 'server.cjs.map'), '{"mappings":"SERVER_MAP_SECRET"}');
   fs.writeFileSync(path.join(configPublicDir, 'venues.json'), '[]');
@@ -370,10 +379,19 @@ test('/api/meta reports generated_at matching DB mtime, placeholder authors are 
     const venuesRes = await request('/config/venues.json');
     assert.equal(venuesRes.status, 200);
     assert.equal(venuesRes.headers.get('cache-control'), 'no-cache');
+    assert.equal(venuesRes.headers.get('x-robots-tag'), 'noindex, nofollow');
 
     const missingConfig = await request('/config/missing.json');
     assert.equal(missingConfig.status, 404);
+    assert.equal(missingConfig.headers.get('x-robots-tag'), 'noindex, nofollow');
     assert.deepEqual(missingConfig.body, { error: 'Not found' });
+
+    for (const staticMeta of ['/robots.txt', '/sitemap.xml', '/llms.txt']) {
+      const res = await request<string>(staticMeta);
+      assert.equal(res.status, 200);
+      assert.equal(res.headers.get('cache-control'), 'no-cache');
+      assert.equal(res.headers.get('x-robots-tag'), null);
+    }
 
     const missingAsset = await request<string>('/assets/missing.js');
     assert.equal(missingAsset.status, 404);

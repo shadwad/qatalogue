@@ -32,6 +32,7 @@ export async function createApp({ dev = false, port = 3000, mountExtras }: AppOp
   app.disable('x-powered-by');
 
   app.get('/default-summary/:view.json.gz', async (req, res) => {
+    res.set('X-Robots-Tag', 'noindex, nofollow');
     try {
       if (req.params.view !== 'institutions' && req.params.view !== 'researchers') {
         return res.status(404).json({ error: 'Unknown default summary view' });
@@ -60,7 +61,11 @@ export async function createApp({ dev = false, port = 3000, mountExtras }: AppOp
     }
   });
 
-  app.use('/api', (_req, _res, next) => { checkDatabase(); next(); });
+  app.use('/api', (_req, res, next) => {
+    res.set('X-Robots-Tag', 'noindex, nofollow');
+    checkDatabase();
+    next();
+  });
   app.use('/api/entries/institutions', institutionEntriesRouter);
   app.use('/api/entries/researchers', researcherEntriesRouter);
   app.use('/api/faculty', facultyRouter);
@@ -99,17 +104,23 @@ export async function createApp({ dev = false, port = 3000, mountExtras }: AppOp
   } else {
     // Serve generated pipeline config live from public/config before static dist/ so `make all` updates take effect without a rebuild.
     app.use('/config', express.static(path.join(publicDirectory, 'config'), {
-      setHeaders: res => res.set('Cache-Control', 'no-cache'),
+      setHeaders: res => {
+        res.set('Cache-Control', 'no-cache');
+        res.set('X-Robots-Tag', 'noindex, nofollow');
+      },
     }));
-    app.use('/config', (_req, res) => res.status(404).json({ error: 'Not found' }));
+    app.use('/config', (_req, res) => res.set('X-Robots-Tag', 'noindex, nofollow').status(404).json({ error: 'Not found' }));
     app.use('/assets', express.static(path.join(distDirectory, 'assets'), {
       maxAge: '1y',
       immutable: true,
     }));
     app.use('/assets', (_req, res) => res.status(404).end());
+    const noCacheFiles = new Set(['robots.txt', 'sitemap.xml', 'llms.txt']);
     app.use(express.static(distDirectory, {
       setHeaders: (res, filePath) => {
-        if (filePath.endsWith('.html')) res.set('Cache-Control', 'no-cache');
+        if (filePath.endsWith('.html') || noCacheFiles.has(path.basename(filePath))) {
+          res.set('Cache-Control', 'no-cache');
+        }
       },
     }));
     app.get('*', (_req, res) => {
