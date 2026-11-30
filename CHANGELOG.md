@@ -2,6 +2,11 @@
 
 All notable changes to Qatalogue are documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- **Unknown paths (`server/app.ts`, `server/services/notFoundPage.ts`):** The production server answers any path other than `/` and its static files with a 404 (a short page for browsers, plain text otherwise) instead of serving the explorer with a 200.
+
 ## [0.2.1] - 2026-11-30
 
 ### Added
