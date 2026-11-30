@@ -9,7 +9,7 @@ import { PaperFilters, readPaperFilters } from './paperFilters';
 
 export const MAX_LIST_LIMIT = 50_000;
 
-/** none and adj_frac_count both mean Adjusted Fractional. */
+/** none and total_count both count distinct papers (Total). */
 export type MetricMode = 'none' | 'adj_frac_count' | 'frac_count' | 'total_count';
 
 export interface ListFilters extends PaperFilters {
@@ -51,7 +51,7 @@ export async function readListFilters(query: Record<string, unknown>): Promise<L
   const own = {
     limit: queryNumber(query.limit, 'limit', 1, MAX_LIST_LIMIT),
     offset: queryNumber(query.offset, 'offset', 0, 1_000_000_000) ?? 0,
-    metricMode: (metric as MetricMode | undefined) ?? 'none',
+    metricMode: (metric as MetricMode | undefined) ?? 'total_count',
     search: queryText(query.search, 'search', 300),
     individualThreshold: queryThreshold(query.individual_threshold, 'individual_threshold'),
     institutionalThreshold: queryThreshold(query.institutional_threshold, 'institutional_threshold'),

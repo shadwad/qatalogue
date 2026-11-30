@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { defaultMetric, defaultSort, readUrlState, setLiveSearch, toSearch } from './urlState';
+import { defaultMetric, defaultSort, readUrlState, resolveMetricForView, setLiveSearch, toSearch } from './urlState';
 import type { Figure } from '../components/Statistics/figureConfig';
 import { syncDetailCacheGeneration } from '../components/Rows/utils';
 import { taxonomyNames, useExplorerConfig } from './useExplorerConfig';
@@ -78,8 +78,9 @@ export function useExplorerData() {
   }, [metricChoice]);
   const setViewMode = useCallback((view: ViewMode) => {
     setViewModeRaw(view);
-    setMetricMode(defaultMetric(view));
-  }, [setMetricMode]);
+    const nextMetric = resolveMetricForView(view, metricChoice);
+    if (nextMetric !== metricChoice) setMetricMode(nextMetric);
+  }, [metricChoice, setMetricMode]);
   // Network requires a model. Keep the user's None choice for List while Network uses the focus default.
   const needsNetworkMetric = displayMode === 'network' && metricChoice === 'none';
   const metricMode = needsNetworkMetric ? defaultMetric(viewMode) : metricChoice;
@@ -279,9 +280,8 @@ export function useExplorerData() {
   const isDefaultRequest = (individual: number) => !paperQuery &&
     startYear === yearMin && endYear === yearMax &&
     selectedTopics.length === 0 && selectedPlatforms.length === 0 && sortedVenues.length === 0 &&
-    (viewMode === 'institution'
-      ? (metricMode === 'adj_frac_count' || metricMode === 'none') && individual === 0
-      : metricMode === 'frac_count' || metricMode === 'none');
+    (metricMode === 'total_count' || metricMode === 'none') &&
+    (viewMode !== 'institution' || individual === 0);
 
   const fetchEntries = async (signal: AbortSignal, individual: number): Promise<EntriesResponse<ExplorerEntry>> => {
     const endpoint = viewMode === 'institution' ? '/api/entries/institutions' : '/api/entries/researchers';
@@ -298,14 +298,20 @@ export function useExplorerData() {
     sortedVenues.forEach(venue => url.searchParams.append('venue', venue));
     if (paperQuery) url.searchParams.set('paper_query', paperQuery);
 
-    let res: Response | undefined;
+    let payload: EntriesResponse<ExplorerEntry> | undefined;
     if (isDefaultRequest(individual)) {
-      res = await fetch(`/default-summary/${viewMode === 'institution' ? 'institutions' : 'researchers'}.json.gz`, { signal });
-      if (res.status === 404) res = undefined; // no pre-built file: ask the API
+      const summaryRes = await fetch(`/default-summary/${viewMode === 'institution' ? 'institutions' : 'researchers'}.json.gz`, { signal });
+      if (summaryRes.status !== 404) {
+        if (!summaryRes.ok) throw new Error(`HTTP error ${summaryRes.status}`);
+        const candidate = (await summaryRes.json()) as EntriesResponse<ExplorerEntry>;
+        if (candidate.metadata?.metric_mode === 'total_count') payload = candidate;
+      }
     }
-    res ??= await fetch(url.toString(), { signal });
-    if (!res.ok) throw new Error(`HTTP error ${res.status}`);
-    const payload = (await res.json()) as EntriesResponse<ExplorerEntry>;
+    if (!payload) {
+      const apiRes = await fetch(url.toString(), { signal });
+      if (!apiRes.ok) throw new Error(`HTTP error ${apiRes.status}`);
+      payload = (await apiRes.json()) as EntriesResponse<ExplorerEntry>;
+    }
     if (viewMode !== 'researcher') return payload;
     return { ...payload, entries: payload.entries.map(e => (e.type === 'researcher' ? e : { ...e, type: 'researcher' as const })) } as EntriesResponse<ExplorerEntry>;
   };

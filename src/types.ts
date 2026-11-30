@@ -67,6 +67,7 @@ export interface DatasetMeta {
 
 export interface EntriesMetadata {
   generated_at: string;
+  metric_mode?: MetricMode;
 }
 
 export interface Paper {

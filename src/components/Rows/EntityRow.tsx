@@ -10,6 +10,7 @@ import { Tooltip } from '../ui/Tooltip';
 import {
   detailFilterSignature,
   fetchDetail,
+  formatMetricScore,
   listColumns,
   metricShortPrefix,
   ROW_NUMBER_CLASS,
@@ -283,7 +284,7 @@ export const EntityRow: React.FC<EntityRowProps> = React.memo(({
             <span className="truncate pr-2">{secondaryText}</span>
             {metricMode !== 'none' && (
               <span className="shrink-0">
-                {metricShortPrefix(metricMode)} Count: <span className="font-mono">{Number(score).toFixed(2)}</span>
+                {metricShortPrefix(metricMode)} Count: <span className="font-mono">{formatMetricScore(score, metricMode)}</span>
               </span>
             )}
           </div>
@@ -299,7 +300,7 @@ export const EntityRow: React.FC<EntityRowProps> = React.memo(({
 
         {metricMode !== 'none' && (
           <div className="hidden @2xl/results:flex text-right font-mono text-xs h-full items-center justify-end pl-2">
-            {Number(score).toFixed(2)}
+            {formatMetricScore(score, metricMode)}
           </div>
         )}
       </div>
@@ -373,7 +374,7 @@ export const EntityRow: React.FC<EntityRowProps> = React.memo(({
                             </div>
                             {metricMode !== 'none' && (
                               <span className="font-mono text-xs group-hover:text-on-surface transition-colors">
-                                {Number(item.score).toFixed(2)}
+                                {formatMetricScore(item.score, metricMode)}
                               </span>
                             )}
                           </div>

@@ -221,13 +221,14 @@ export function buildFtsQuery(searchParam: unknown): string {
 
 export function factMetricExpression(metricMode: string | undefined, alias: string = 'a2i', hasAdjustedShare: boolean = true): string {
   switch (metricMode) {
-    case 'total_count':
-      return `COUNT(DISTINCT ${alias}.paper_id)`;
+    case 'adj_frac_count':
+      return hasAdjustedShare ? `SUM(${alias}.adjusted_fractional_share)` : `SUM(${alias}.fractional_share)`;
     case 'frac_count':
       return `SUM(${alias}.fractional_share)`;
-    case 'adj_frac_count':
+    case 'total_count':
+    case 'none':
     default:
-      return hasAdjustedShare ? `SUM(${alias}.adjusted_fractional_share)` : `SUM(${alias}.fractional_share)`;
+      return `COUNT(DISTINCT ${alias}.paper_id)`;
   }
 }
 

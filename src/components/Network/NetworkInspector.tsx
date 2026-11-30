@@ -1,7 +1,7 @@
 import { X } from 'lucide-react';
 import { entryName, entrySecondary, metricLabel } from '../../hooks/useExplorerData';
 import type { ExplorerEntry, MetricMode } from '../../types';
-import { metricShortPrefix } from '../Rows/utils';
+import { formatMetricScore, metricShortPrefix } from '../Rows/utils';
 import { Tooltip } from '../ui/Tooltip';
 import { CONTROL_FOCUS } from '../ui/Controls';
 import type { LinkedPairs, NodeStats } from './graph';
@@ -37,6 +37,7 @@ export function NetworkInspector({
   onOpenInList,
 }: NetworkInspectorProps) {
   const secondary = entrySecondary(entry);
+  const showPaperCount = metricMode !== 'total_count' && entry.paper_count !== undefined;
 
   return (
     <div
@@ -68,15 +69,15 @@ export function NetworkInspector({
           )}
         </div>
       )}
-      <dl className="grid grid-cols-[1fr_auto] max-md:grid-cols-[1fr_auto_1fr_auto] gap-x-3 gap-y-1 text-xs">
+      <dl className={`grid grid-cols-[1fr_auto] ${showPaperCount ? 'max-md:grid-cols-[1fr_auto_1fr_auto]' : ''} gap-x-3 gap-y-1 text-xs`}>
         <dt className="text-on-surface-variant">
           <span className="max-md:hidden">{metricLabel(metricMode)} count</span>
           <span className="md:hidden">
             {metricMode === 'none' ? metricLabel(metricMode) : metricShortPrefix(metricMode)} count
           </span>
         </dt>
-        <dd className="font-mono text-on-surface text-right">{Number(entry.total_fractional_score ?? 0).toFixed(2)}</dd>
-        {entry.paper_count !== undefined && (
+        <dd className="font-mono text-on-surface text-right">{formatMetricScore(Number(entry.total_fractional_score ?? 0), metricMode)}</dd>
+        {showPaperCount && (
           <>
             <dt className="text-on-surface-variant">Papers</dt>
             <dd className="font-mono text-on-surface text-right">{Number(entry.paper_count).toLocaleString()}</dd>

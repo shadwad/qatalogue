@@ -43,7 +43,10 @@ export interface UrlState {
   sort: { column: SortColumn; direction: SortDirection };
 }
 
-export const defaultMetric = (view: ViewMode): MetricMode => view === 'institution' ? 'adj_frac_count' : 'frac_count';
+export const defaultMetric = (_view?: ViewMode): MetricMode => 'total_count';
+
+export const resolveMetricForView = (view: ViewMode, metric: MetricMode): MetricMode =>
+  view === 'researcher' && metric === 'adj_frac_count' ? 'frac_count' : metric;
 
 export const defaultSort = (metric: MetricMode): UrlState['sort'] =>
   metric === 'none' ? { column: 'institution', direction: 'asc' } : { column: 'score', direction: 'desc' };
@@ -82,8 +85,7 @@ export function readUrlState(search: string = typeof window !== 'undefined' ? wi
   if (p.get('layout') === 'force') s.layout = 'force';
   s.k = Math.round(num(p.get('k'), 1, 10000) ?? s.k);
   const metric = p.get('metric') as MetricMode | null;
-  s.metric = metric && METRICS.includes(metric) ? metric : defaultMetric(s.view);
-  if (s.view === 'researcher' && s.metric === 'adj_frac_count') s.metric = 'frac_count'; // not offered for researchers
+  s.metric = resolveMetricForView(s.view, metric && METRICS.includes(metric) ? metric : defaultMetric(s.view));
   s.sort = defaultSort(s.metric);
   // NaN = "not in the URL": the explorer fills it with the dataset's first/last year.
   const from = num(p.get('from'), YEAR_MIN, YEAR_MAX);

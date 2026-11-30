@@ -69,7 +69,7 @@ router.get('/', async (req, res) => {
         return `EXISTS (SELECT 1 FROM author_institution_paper_facts a2i
           WHERE a2i.paper_id = p.paper_id AND a2i.author_id = apf.author_id AND ${locClause})`;
       });
-      researcherQuery += f.metricMode === 'total_count'
+      researcherQuery += f.metricMode === 'total_count' || f.metricMode === 'none'
         ? ' ORDER BY p.year DESC, p.paper_id'
         : ` ORDER BY p.year DESC, ${round9('apf.fractional_share')} DESC, p.paper_id`;
       researcherQuery = addPaging(researcherQuery, researcherParams, f);
@@ -96,7 +96,7 @@ router.get('/', async (req, res) => {
     }
     query = addFactFilters(query, params, f, 'a2i', authorInstLocationPredicate('a2i', f.locations));
 
-    const orderBy = f.metricMode === 'total_count'
+    const orderBy = f.metricMode === 'total_count' || f.metricMode === 'none'
       ? 'p.year DESC, p.paper_id'
       : `p.year DESC, ${round9(scoreExpr)} DESC, p.paper_id`;
     query += ` GROUP BY p.paper_id ORDER BY ${orderBy}`;

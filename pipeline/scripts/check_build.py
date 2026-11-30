@@ -722,10 +722,15 @@ def check_summary_parity(serve, failures, notes, public_dir=PUBLIC_DIR) -> None:
     if os.path.exists(inst_asset) and "institutions" in tables:
         try:
             with gzip.open(inst_asset, "rt", encoding="utf-8") as fh:
-                entries = json.load(fh).get("entries", [])
+                payload = json.load(fh)
+            entries = payload.get("entries", [])
+            meta = payload.get("metadata") if isinstance(payload, dict) else None
+            if not isinstance(meta, dict) or meta.get("metric_mode") != "total_count":
+                actual = meta.get("metric_mode") if isinstance(meta, dict) else None
+                failures.append(f"default-institutions metadata.metric_mode mismatch: {actual!r} vs 'total_count'")
             db_count, db_score = serve.execute("""
                 SELECT COUNT(*), COALESCE(SUM(score), 0.0) FROM (
-                    SELECT s.entity_id, SUM(s.total_fractional_score) AS score
+                    SELECT s.entity_id, SUM(s.paper_count) AS score
                     FROM performance_summary s
                     LEFT JOIN institutions i ON i.inst_id = s.entity_id
                     WHERE s.entity_type = 'institution'
@@ -746,10 +751,15 @@ def check_summary_parity(serve, failures, notes, public_dir=PUBLIC_DIR) -> None:
     if os.path.exists(res_asset):
         try:
             with gzip.open(res_asset, "rt", encoding="utf-8") as fh:
-                entries = json.load(fh).get("entries", [])
+                payload = json.load(fh)
+            entries = payload.get("entries", [])
+            meta = payload.get("metadata") if isinstance(payload, dict) else None
+            if not isinstance(meta, dict) or meta.get("metric_mode") != "total_count":
+                actual = meta.get("metric_mode") if isinstance(meta, dict) else None
+                failures.append(f"default-researchers metadata.metric_mode mismatch: {actual!r} vs 'total_count'")
             db_count, db_score = serve.execute("""
                 SELECT COUNT(*), COALESCE(SUM(score), 0.0) FROM (
-                    SELECT s.entity_id, SUM(s.total_fractional_score) AS score
+                    SELECT s.entity_id, SUM(s.paper_count) AS score
                     FROM performance_summary s
                     LEFT JOIN authors a ON a.author_id = s.entity_id
                     WHERE s.entity_type = 'researcher'

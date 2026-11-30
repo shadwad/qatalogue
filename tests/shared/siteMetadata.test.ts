@@ -61,7 +61,7 @@ test('buildLlmsTxt summarizes scope, models, sources, and licensing', () => {
   assert.match(txt, /Publication years:\*\* 2017–2026/);
   assert.match(txt, /Dedicated QIST venues \(2, all research articles included\):\*\* PRX Quantum, Quantum/);
   assert.match(txt, /Broad-scope venues \(1,.*?\):\*\* Physical Review Letters/);
-  assert.match(txt, /Adjusted Fractional, Fractional, Total, and None/);
+  assert.match(txt, /Total, Fractional, Adjusted Fractional, and None/);
   assert.match(txt, /OpenAlex, ROR, arXiv, Crossref/);
   assert.match(txt, /MIT License/);
   assert.match(txt, /CC BY 4\.0/);

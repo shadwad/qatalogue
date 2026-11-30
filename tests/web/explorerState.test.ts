@@ -18,12 +18,14 @@ import {
   buildDetailUrl,
   detailCache,
   detailFilterSignature,
+  formatMetricScore,
   getAuthorLink,
   getInstitutionLink,
   paperMetricScore,
   syncDetailCacheGeneration,
   type DetailFilterParams,
 } from '../../src/components/Rows/utils';
+import { formatSliderValue } from '../../src/components/Sidebar/RangeSlider';
 import type { InstitutionEntry, ResearcherEntry } from '../../src/types';
 
 const inst = (overrides: Partial<InstitutionEntry> = {}): InstitutionEntry => ({
@@ -253,4 +255,26 @@ test('filterAndSortEntries and selectNetworkEntries round scores to 9 decimals b
   // Top-k selection keeps server tie order when difference is below 1e-9, and promotes >= 1e-8 deltas.
   assert.deepEqual(selectNetworkEntries([alpha, zetaNoise], 1).map(entryId), ['I1']);
   assert.deepEqual(selectNetworkEntries([alpha, zetaSig], 1).map(entryId), ['I3']);
+});
+
+test('formatMetricScore and formatSliderValue format integer and decimal metrics cleanly', () => {
+  assert.equal(formatMetricScore(0, 'total_count'), '0');
+  assert.equal(formatMetricScore(-0, 'total_count'), '0');
+  assert.equal(formatMetricScore(1, 'total_count'), '1');
+  assert.equal(formatMetricScore(1423, 'total_count'), (1423).toLocaleString());
+  assert.equal(formatMetricScore(42.2, 'total_count'), '42');
+  assert.equal(formatMetricScore(Number.NaN, 'total_count'), '0');
+
+  assert.equal(formatMetricScore(12.345, 'adj_frac_count'), '12.35');
+  assert.equal(formatMetricScore(0, 'frac_count'), '0.00');
+  assert.equal(formatMetricScore(Number.NaN, 'none'), '0.00');
+
+  assert.equal(formatSliderValue(0, 1), '0');
+  assert.equal(formatSliderValue(-0, 1), '0');
+  assert.equal(formatSliderValue(85, 1), '85');
+  assert.equal(formatSliderValue(0.5, 0.5), '0.5');
+  assert.equal(formatSliderValue(6, 0.5), '6.0');
+  assert.equal(formatSliderValue(3, 0.1), '3.0');
+  assert.equal(formatSliderValue(0.05, 0.05), '0.05');
+  assert.equal(formatSliderValue(2.5, 0.05), '2.50');
 });

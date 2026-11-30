@@ -14,6 +14,7 @@ import { EmptyState } from '../ui/EmptyState';
 import { LoadFailure } from '../ui/LoadFailure';
 import { Shimmer } from '../ui/Shimmer';
 import { Tooltip } from '../ui/Tooltip';
+import { formatMetricScore } from '../Rows/utils';
 import { drawNetworkCanvas } from './canvasRenderer';
 import { analyseGraph, type GraphAnalysis, type NetworkEdge } from './graph';
 import { NetworkInspector } from './NetworkInspector';
@@ -646,15 +647,19 @@ export const NetworkView: React.FC<NetworkViewProps> = ({
 
   const maxScore = Math.max(...entries.map(e => Number(e.total_fractional_score ?? 0)), 0);
   const legend = maxScore > 0
-    ? [1, 1 / 4, 1 / 16].map(f => {
+    ? [1, 1 / 4, 1 / 16].reduce<Array<{ label: string; r: number }>>((acc, f) => {
         const v = maxScore * f;
         const rWorld = 3 + 13 * Math.sqrt(f);
         const px = isMap
           ? (MAP_R_BASE + MAP_R_SCALE * rWorld) * Math.sqrt(zoomK / mapFitK)
           : rWorld * zoomK;
-        const label = v < 1 ? v.toFixed(2) : v < 10 ? v.toFixed(1) : Math.round(v).toLocaleString();
-        return { label, r: Math.min(Math.max(px, 1.5), 14) };
-      })
+        const label = metricMode === 'total_count'
+          ? Math.max(1, Math.round(v)).toLocaleString()
+          : v < 1 ? v.toFixed(2) : v < 10 ? v.toFixed(1) : Math.round(v).toLocaleString();
+        if (metricMode === 'total_count' && acc.some(item => item.label === label)) return acc;
+        acc.push({ label, r: Math.min(Math.max(px, 1.5), 14) });
+        return acc;
+      }, [])
     : [];
 
   /** Download the current view as a PNG, with a caption strip describing what it shows. */
@@ -717,7 +722,7 @@ export const NetworkView: React.FC<NetworkViewProps> = ({
               const e = entriesById.get(selectedId)!;
               const st = analysis.stats.get(selectedId)!;
               const linked = analysis.linkedPairs(selectedId);
-              return `${entryName(e)}${entrySecondary(e) ? `, ${entrySecondary(e)}` : ''}. ${metricLabel(metricMode)} count ${Number(e.total_fractional_score ?? 0).toFixed(2)}. ${keyLinkLine(st.degree, linked).replace('<', 'under ')}.`;
+              return `${entryName(e)}${entrySecondary(e) ? `, ${entrySecondary(e)}` : ''}. ${metricLabel(metricMode)} count ${formatMetricScore(Number(e.total_fractional_score ?? 0), metricMode)}. ${keyLinkLine(st.degree, linked).replace('<', 'under ')}.`;
             })()
           : ''}
       </div>

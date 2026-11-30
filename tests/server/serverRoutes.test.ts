@@ -152,10 +152,13 @@ test('detail routes (/api/faculty, /api/institutions, /api/papers) validate para
   assert.equal(instsFr.status, 200);
   assert.deepEqual(instsFr.body.institutions.map(r => r.institution_id), ['I4']);
 
-  // Papers: researcher-only, institution-only, both, sorted by (year DESC, ROUND(score_share, 9) DESC, paper_id)
+  // Papers: researcher-only, institution-only, both; default total_count orders by (year DESC, paper_id), while fractional modes order by score_share DESC first
   const papersA = await request<{ papers: { paper_id: string }[] }>('/api/papers?author_id=A');
   assert.equal(papersA.status, 200);
-  assert.deepEqual(papersA.body.papers.map(r => r.paper_id), ['P2', 'P1']);
+  assert.deepEqual(papersA.body.papers.map(r => r.paper_id), ['P1', 'P2']);
+  const papersAFrac = await request<{ papers: { paper_id: string }[] }>('/api/papers?author_id=A&metric_mode=frac_count');
+  assert.equal(papersAFrac.status, 200);
+  assert.deepEqual(papersAFrac.body.papers.map(r => r.paper_id), ['P2', 'P1']);
 
   const papersI1 = await request<{ papers: { paper_id: string }[] }>('/api/papers?inst_id=I1');
   assert.equal(papersI1.status, 200);
@@ -415,6 +418,13 @@ test('/api/meta reports generated_at matching DB mtime, placeholder authors are 
       assert.equal(other.status, 404, probe);
       assert.match(other.headers.get('content-type') ?? '', /text\/plain/);
       assert.equal(other.body, 'Not found');
+    }
+    for (const method of ['POST', 'PUT']) {
+      const res = await request<string>('/wp-login.php', { method, headers: { accept: 'text/html' } });
+      assert.equal(res.status, 404, method);
+      assert.match(res.headers.get('content-type') ?? '', /text\/plain/);
+      assert.equal(res.headers.get('cache-control'), 'no-cache');
+      assert.equal(res.body, 'Not found');
     }
 
     const serverBundle = await request<string>('/server.cjs');

@@ -5,7 +5,7 @@ import { CONTROL_FOCUS } from '../ui/Controls';
 import { LoadFailure } from '../ui/LoadFailure';
 import { Shimmer } from '../ui/Shimmer';
 import { Tooltip } from '../ui/Tooltip';
-import { paperMetricScore } from './utils';
+import { formatMetricScore, paperMetricScore } from './utils';
 
 interface PaperListProps {
   papers: Paper[] | undefined;
@@ -46,7 +46,7 @@ export function PaperList({ papers, failed, metricMode, onRetry }: PaperListProp
           </div>
           {metricMode !== 'none' && (
             <span className="font-mono text-[10px]">
-              {paperMetricScore(p, metricMode).toFixed(2)}
+              {formatMetricScore(paperMetricScore(p, metricMode), metricMode)}
             </span>
           )}
         </div>
