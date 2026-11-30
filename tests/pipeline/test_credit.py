@@ -49,6 +49,9 @@ def stage():
             CREATE TABLE paper_classes (paper_id TEXT, kind TEXT, is_research INTEGER, reason TEXT);
             INSERT INTO paper_classes VALUES ('P1', 'research', 1, ''), ('P2', 'research', 1, ''), ('P3', 'research', 1, ''),
                                              ('P4', 'review', 0, 'publisher type');
+            CREATE TABLE paper_scope (paper_id TEXT PRIMARY KEY, in_scope INTEGER NOT NULL, p_scope REAL, reason TEXT NOT NULL);
+            INSERT INTO paper_scope VALUES ('P1', 1, 1.0, 'dedicated_venue'), ('P2', 1, 1.0, 'dedicated_venue'),
+                                           ('P3', 1, 1.0, 'dedicated_venue');
             CREATE TABLE paper_subtopics (paper_id TEXT, topic_id TEXT, subtopic_id TEXT, confidence REAL, rank INTEGER);
             INSERT INTO paper_subtopics VALUES ('P1', 't1', 's1', 0.9, 0), ('P2', 't1', 's2', 0.8, 0);
             CREATE TABLE paper_platforms (paper_id TEXT, platform_id TEXT, evidence TEXT);
@@ -57,10 +60,12 @@ def stage():
 
 
 def build():
-    from pipeline.scripts import build_canonical_facts, build_default_summary, build_performance_summary
+    from pipeline.scripts import build_canonical_facts, build_default_summary, build_geo, build_performance_summary, build_search_index
     os.makedirs(PUBLIC_DIR, exist_ok=True)
     build_canonical_facts.main()
     build_performance_summary.main()
+    build_search_index.main()  # the name search (authors_fts, institutions_fts) and the paper search
+    build_geo.main(["--cache-only"])
     build_default_summary.main()
     return sqlite3.connect(f"file:{SERVE_TMP_PATH}?mode=ro", uri=True)
 
@@ -123,12 +128,28 @@ class Build(unittest.TestCase):
         })
 
     def test_institution_summaries(self):
-        got = {(e, y): (round(t, 9), round(f, 9), n, fac) for e, y, t, f, n, fac in self.rows(
-            """SELECT entity_id, year, total_fractional_score, fractional_count, paper_count, faculty_count
+        got = {(e, y): (round(t, 9), round(f, 9), n, fac, round(nt, 9), round(nf, 9))
+               for e, y, t, f, n, fac, nt, nf in self.rows(
+            """SELECT entity_id, year, total_fractional_score, fractional_count, paper_count, faculty_count,
+                      named_total_fractional_score, named_fractional_count
                FROM performance_summary WHERE entity_type = 'institution'""")}
-        self.assertEqual(got, {("I1", 2024): (0.75, 1.166666667, 2, 2), ("I1", 2023): (0.5, 0.5, 1, 0),  # P is no researcher
-                               ("I2", 2024): (0.666666667, 0.833333333, 2, 2),
-                               ("I4", 2024): (0.25, 0.5, 1, 1), ("I4", 2023): (0.5, 0.5, 1, 1)})
+        self.assertEqual(got, {
+            ("I1", 2024): (0.75, 1.166666667, 2, 2, 0.75, 1.166666667),
+            ("I1", 2023): (0.5, 0.5, 1, 0, 0.0, 0.0),  # P is a placeholder: total=0.5, named=0.0, faculty=0
+            ("I2", 2024): (0.666666667, 0.833333333, 2, 2, 0.666666667, 0.833333333),
+            ("I4", 2024): (0.25, 0.5, 1, 1, 0.25, 0.5),
+            ("I4", 2023): (0.5, 0.5, 1, 1, 0.5, 0.5),
+        })
+
+    def test_schema_version_placeholder_partial_index_and_default_named_score(self):
+        self.assertEqual(self.rows("SELECT schema_version FROM performance_summary_meta"), [(3,)])
+        idx_sql = dict(self.rows("SELECT name, sql FROM sqlite_master WHERE type = 'index'"))
+        self.assertIn("idx_authors_placeholder", idx_sql)
+        self.assertIn("WHERE is_placeholder = 1", idx_sql["idx_authors_placeholder"])
+        inst_by_id = {i["institution_id"]: i for i in default_list(DEFAULT_INSTITUTIONS)}
+        # I1 has total 1.25 (0.75 named + 0.5 placeholder P), so named_total_fractional_score must be 0.75.
+        self.assertAlmostEqual(inst_by_id["I1"]["total_fractional_score"], 1.25, places=9)
+        self.assertAlmostEqual(inst_by_id["I1"]["named_total_fractional_score"], 0.75, places=9)
 
     def test_researcher_summaries_leave_placeholders_out(self):
         got = {(e, y): (round(t, 9), n) for e, y, t, n in self.rows(
@@ -139,15 +160,26 @@ class Build(unittest.TestCase):
     def test_dimensions(self):
         def dim(entity, kind):
             return {(e, y, v): (t, round(f, 9), round(a, 9)) for e, y, v, t, f, a in self.rows(
-                """SELECT entity_id, year, dimension_value, total_count, fractional_count, adjusted_fractional_count
+                """SELECT entity_id, year, dimension_value, paper_count, fractional_count, adjusted_fractional_count
                    FROM performance_summary_dimensions WHERE entity_type = ? AND dimension_type = ?""", entity, kind)}
         self.assertEqual(dim("institution", "venue")[("I1", 2024, VENUE)], (2, 1.166666667, 0.75))
         self.assertEqual(dim("institution", "topic")[("I1", 2024, "t1")], (2, 1.166666667, 0.75))
         self.assertEqual(dim("institution", "topic")[("I1", 2024, "t1/s2")], (1, 0.5, 0.25))
-        # A researcher counts once per paper and location: A was in the US on P1 and P2, and in France on P2.
-        locations = dim("researcher", "location")
-        self.assertEqual({k: v for k, v in locations.items() if k[0] == "A"},
-                         {("A", 2024, "US"): (2, 0.833333333, 0.833333333), ("A", 2024, "FR"): (1, 0.5, 0.5)})
+        self.assertEqual(dim("researcher", "venue")[("A", 2024, VENUE)], (2, 0.833333333, 0.833333333))
+        self.assertEqual(dim("researcher", "topic")[("A", 2024, "t1")], (2, 0.833333333, 0.833333333))
+        # Unused location dimension rows are intentionally omitted from performance_summary_dimensions.
+        self.assertEqual(dim("institution", "location"), {})
+        self.assertEqual(dim("researcher", "location"), {})
+        # Contributors table keeps only institution rows (the only entity_type queried by the server).
+        contribs = self.rows(
+            "SELECT entity_type, entity_id, year, author_id FROM performance_summary_contributors ORDER BY 1, 2, 3, 4"
+        )
+        self.assertTrue(all(row[0] == "institution" for row in contribs))
+        self.assertEqual(
+            {(e, y, a) for _t, e, y, a in contribs},
+            {("I1", 2024, "A"), ("I1", 2024, "B"), ("I2", 2024, "B"), ("I2", 2024, "C"),
+             ("I4", 2023, "C"), ("I4", 2024, "A")},
+        )
 
     def test_the_shown_affiliation_follows_the_rule(self):
         got = dict((a, (n, c)) for a, n, c in self.rows("SELECT author_id, latest_affiliation, latest_location_code FROM authors"))
@@ -178,14 +210,37 @@ class Build(unittest.TestCase):
 
 
 class Rules(unittest.TestCase):
-    def test_merged_institution_records_that_disagree_take_the_first_location_alphabetically(self):
+    def test_merged_institution_records_inherit_canonical_uppercase_location_code(self):
+        # Child I8 has 'au' (alphabetically before 'US'); canonical I9 has lowercase 'us' -> must emit canonical 'US'.
         a_c = pl.DataFrame({"paper_id": ["P", "P"], "author_id": ["A", "A"], "canonical_author_id": ["A", "A"],
                             "openalex_institution_id": ["I8", "I9"], "corrected_institution_id": [None, None]},
                            schema_overrides={"corrected_institution_id": pl.Utf8})
         papers = pl.DataFrame({"paper_id": ["P"], "year": [2024], "venue_id": ["V"], "total_authors": [1]})
-        institutions = pl.DataFrame({"inst_id": ["I8", "I9"], "canonical_inst_id": ["I9", None], "location_code": ["US", "CA"]})
+        institutions = pl.DataFrame({"inst_id": ["I8", "I9"], "canonical_inst_id": ["I9", None], "location_code": ["au", "us"]})
         facts = credit.author_institution_paper_facts(a_c, papers, institutions)
-        self.assertEqual(facts.select("institution_id", "location_code", "adjusted_fractional_share").rows(), [("I9", "CA", 1.0)])
+        self.assertEqual(facts.select("institution_id", "location_code", "adjusted_fractional_share").rows(), [("I9", "US", 1.0)])
+
+    def test_shown_affiliations_breaks_same_year_tie_using_publication_date(self):
+        db = sqlite3.connect(":memory:")
+        try:
+            db.executescript("""
+                CREATE TABLE institutions (inst_id TEXT, display_name TEXT, location_code TEXT);
+                INSERT INTO institutions VALUES ('I1', 'Earlier Inst', 'US'), ('I2', 'Later Inst', 'CH');
+                CREATE TABLE paper_facts (paper_id TEXT, publication_date TEXT);
+                INSERT INTO paper_facts VALUES ('p_jan', '2024-01-15'), ('p_nov', '2024-11-20');
+                CREATE TABLE author_institution_paper_facts (author_id, institution_id, paper_id, year, location_code,
+                                                              adjusted_fractional_share);
+                INSERT INTO author_institution_paper_facts VALUES
+                  ('A', 'I1', 'p_jan', 2024, 'US', 0.5),
+                  ('A', 'I2', 'p_nov', 2024, 'CH', 0.5);
+            """)
+            # Without pub_date, tie goes to I1; with pub_date, 2024-11-20 beats 2024-01-15 -> I2.
+            self.assertEqual(
+                db.execute(credit.shown_affiliations_sql(per_year=False, use_pub_date=True)).fetchall(),
+                [("A", 2024, "I2", "Later Inst", "CH")],
+            )
+        finally:
+            db.close()
 
     def test_credit_that_differs_only_by_rounding_is_a_tie(self):
         db = sqlite3.connect(":memory:")
@@ -204,6 +259,39 @@ class Rules(unittest.TestCase):
                              [("A", 2024, "I1", "One", "US")])
         finally:
             db.close()
+
+    def test_credit_rejects_non_positive_author_counts_and_measures_conservation(self):
+        bad_facts = pl.DataFrame({
+            "institution_id": ["I1"], "year": [2024], "venue_id": ["V1"], "paper_id": ["P1"],
+            "canonical_author_count": [0], "adjusted_fractional_share": [0.5],
+        })
+        with self.assertRaises(ValueError):
+            credit.institution_dimension(bad_facts, "venue", "venue_id")
+
+        null_facts = pl.DataFrame({
+            "institution_id": ["I1"], "year": [2024], "venue_id": ["V1"], "paper_id": ["P1"],
+            "canonical_author_count": [None], "adjusted_fractional_share": [0.5],
+        }, schema_overrides={"canonical_author_count": pl.Int64})
+        with self.assertRaises(ValueError):
+            credit.institution_dimension(null_facts, "venue", "venue_id")
+
+        # Conservation stats: 2 papers (total credit = 2.0), one author of P1 unaffiliated (0.5 unaffiliated -> 25%).
+        ap = pl.DataFrame({
+            "author_id": ["A", "B", "A"], "paper_id": ["P1", "P1", "P2"],
+            "canonical_author_count": [2, 2, 1], "fractional_share": [0.5, 0.5, 1.0], "total_authors": [2, 2, 1],
+        })
+        aip = pl.DataFrame({
+            "author_id": ["A", "A", "A"], "institution_id": ["I1", "I2", "I1"], "paper_id": ["P1", "P1", "P2"],
+            "year": [2024, 2024, 2024], "venue_id": ["V1", "V1", "V1"], "location_code": ["US", "DE", "US"],
+            "canonical_author_count": [2, 2, 1], "fractional_share": [0.5, 0.5, 1.0],
+            "adjusted_fractional_share": [0.25, 0.25, 1.0],
+        })
+        stats = credit.credit_conservation_stats(ap, aip)
+        self.assertLess(stats["max_paper_credit_error"], 1e-12)
+        self.assertLess(stats["max_author_institution_credit_error"], 1e-12)
+        self.assertAlmostEqual(stats["total_paper_credit"], 2.0, places=9)
+        self.assertAlmostEqual(stats["total_affiliated_credit"], 1.5, places=9)
+        self.assertAlmostEqual(stats["unaffiliated_credit_share"], 0.25, places=9)
 
 
 if __name__ == "__main__":

@@ -18,6 +18,9 @@ for candidate in "python$PY_VERSION" python3; do
   fi
 done
 [ -n "$PYTHON" ] || fail "Python $PY_VERSION required (see .python-version); found $(python3 --version 2>&1 || echo 'none')."
+SQLITE_VERSION="$("$PYTHON" -c 'import sqlite3; print(sqlite3.sqlite_version)' 2>/dev/null || echo 'unknown')"
+"$PYTHON" -c 'import sqlite3, sys; sys.exit(0 if sqlite3.sqlite_version_info >= (3, 45, 0) else 1)' \
+  || fail "SQLite 3.45.0+ required for trigram remove_diacritics 1 (found $SQLITE_VERSION in $PYTHON)."
 NODE_MAJOR="$(tr -d '[:space:]' < .nvmrc)"
 command -v node >/dev/null && command -v npm >/dev/null || fail "node and npm not found. Install Node $NODE_MAJOR (see .nvmrc)."
 node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= Number(process.argv[1]) ? 0 : 1)' "$NODE_MAJOR" \

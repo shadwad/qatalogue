@@ -192,7 +192,7 @@ test('GET /api/topics/counts honors locationCounts=0/false/1 and degenerate comp
   assert.equal(emptyCompound.body.total, 0);
 });
 
-test('POST /api/network validates JSON, handles missing institution_geo, and returns deterministic edges', async () => {
+test('POST /api/network validates JSON, handles empty institution_geo, and returns deterministic edges', async () => {
   type NetworkBody = { edges: { source: string; target: string }[]; positions?: Record<string, unknown> };
   const postRaw = <T = NetworkBody>(raw: string, contentType = 'application/json') =>
     request<T>('/api/network', { method: 'POST', headers: { 'Content-Type': contentType }, body: raw });
@@ -268,10 +268,19 @@ test('GET /api/stats/chart, /api/stats/evidence, and /api/search/papers validate
 
   assert.equal((await request('/api/search/papers?q=a&limit=0')).status, 400);
   assert.equal((await request('/api/search/papers?q=a&q=b')).status, 400);
-  // Fixture DB does not build paper_index -> 503 UnavailableError cleanly as JSON
-  const missingIndex = await request<{ error: unknown }>('/api/search/papers?q=quantum');
-  assert.equal(missingIndex.status, 503);
-  assert.ok(typeof missingIndex.body.error === 'string');
+  const { _setQueryEmbedderForTests } = await import('../../server/services/paperSearch');
+  _setQueryEmbedderForTests(async () => null);
+  try {
+    const titleHit = await request<{ results: Array<{ paper_id: string }> }>('/api/search/papers?q=One');
+    assert.equal(titleHit.status, 200);
+    assert.equal(titleHit.body.results.some(r => r.paper_id === 'P1'), true);
+
+    const noHit = await request<{ results: unknown[] }>('/api/search/papers?q=quantum');
+    assert.equal(noHit.status, 200);
+    assert.deepEqual(noHit.body.results, []);
+  } finally {
+    _setQueryEmbedderForTests(null);
+  }
 });
 
 function rawGet(urlPath: string, acceptEncoding: string): Promise<{ status: number; headers: http.IncomingHttpHeaders; raw: Buffer }> {

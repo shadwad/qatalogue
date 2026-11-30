@@ -569,3 +569,22 @@
 }
 
 
+
+@media (prefers-reduced-motion: no-preference) {
+  .row-detail-reveal {
+    display: grid;
+    grid-template-rows: 1fr;
+    overflow: hidden;
+    animation: row-detail-open 240ms ease-out both;
+  }
+
+  .row-detail-reveal > div {
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  @keyframes row-detail-open {
+    from { grid-template-rows: 0fr; }
+    to { grid-template-rows: 1fr; }
+  }
+}

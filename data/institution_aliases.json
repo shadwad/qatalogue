@@ -1,0 +1,644 @@
+{
+  "_comment": "Curated normalized affiliation aliases for QIST industry and research organizations frequently left unmatched by OpenAlex. Keys are normalized lowercase ASCII segments; entries specify a verified ROR id and/or an inst_id, with name, city and lat/lng for organizations ROR does not list. An entry with `branches` lists several records; the one at the location the printed affiliation names (else the one whose city it prints, else the first) is used. Locations come from ROR, or from the printed affiliations.",
+  "aliases": {
+    "aws center for quantum computing": {
+      "ror": "04mv4n011",
+      "inst_id": "I1311688040",
+      "name": "Amazon (United States)"
+    },
+    "amazon web services center for quantum computing": {
+      "ror": "04mv4n011",
+      "inst_id": "I1311688040",
+      "name": "Amazon (United States)"
+    },
+    "atom computing": {
+      "ror": "05vxfdm89",
+      "inst_id": "I4210165123",
+      "name": "Atom Computing (United States)"
+    },
+    "atom computing inc": {
+      "ror": "05vxfdm89",
+      "inst_id": "I4210165123",
+      "name": "Atom Computing (United States)"
+    },
+    "d wave quantum": {
+      "ror": "01mmn7c12",
+      "inst_id": "I1309087048",
+      "name": "D-Wave Systems (Canada)"
+    },
+    "d wave quantum inc": {
+      "ror": "01mmn7c12",
+      "inst_id": "I1309087048",
+      "name": "D-Wave Systems (Canada)"
+    },
+    "d wave systems": {
+      "ror": "01mmn7c12",
+      "inst_id": "I1309087048",
+      "name": "D-Wave Systems (Canada)"
+    },
+    "d wave systems inc": {
+      "ror": "01mmn7c12",
+      "inst_id": "I1309087048",
+      "name": "D-Wave Systems (Canada)"
+    },
+    "toshiba research europe": {
+      "ror": "054hmd463",
+      "inst_id": "I4210143477",
+      "name": "Toshiba (United Kingdom)"
+    },
+    "toshiba research europe limited": {
+      "ror": "054hmd463",
+      "inst_id": "I4210143477",
+      "name": "Toshiba (United Kingdom)"
+    },
+    "toshiba research europe ltd": {
+      "ror": "054hmd463",
+      "inst_id": "I4210143477",
+      "name": "Toshiba (United Kingdom)"
+    },
+    "toshiba europe": {
+      "ror": "054hmd463",
+      "inst_id": "I4210143477",
+      "name": "Toshiba (United Kingdom)"
+    },
+    "toshiba europe limited": {
+      "ror": "054hmd463",
+      "inst_id": "I4210143477",
+      "name": "Toshiba (United Kingdom)"
+    },
+    "toshiba europe ltd": {
+      "ror": "054hmd463",
+      "inst_id": "I4210143477",
+      "name": "Toshiba (United Kingdom)"
+    },
+    "cambridge research laboratory toshiba": {
+      "ror": "054hmd463",
+      "inst_id": "I4210143477",
+      "name": "Toshiba (United Kingdom)"
+    },
+    "cambridge research laboratory toshiba research europe": {
+      "ror": "054hmd463",
+      "inst_id": "I4210143477",
+      "name": "Toshiba (United Kingdom)"
+    },
+    "cambridge research laboratory toshiba research europe limited": {
+      "ror": "054hmd463",
+      "inst_id": "I4210143477",
+      "name": "Toshiba (United Kingdom)"
+    },
+    "cambridge research laboratory toshiba europe limited": {
+      "ror": "054hmd463",
+      "inst_id": "I4210143477",
+      "name": "Toshiba (United Kingdom)"
+    },
+    "xanadu": {
+      "ror": "05qj0n416",
+      "inst_id": "I4210150097",
+      "name": "Xanadu Quantum Technologies (Canada)"
+    },
+    "xanadu quantum technologies": {
+      "ror": "05qj0n416",
+      "inst_id": "I4210150097",
+      "name": "Xanadu Quantum Technologies (Canada)"
+    },
+    "cavendish laboratory": {
+      "ror": "013meh722",
+      "inst_id": "I241749",
+      "name": "University of Cambridge"
+    },
+    "honeywell quantum solutions": {
+      "ror": "03ssvsv78",
+      "inst_id": "I4396570658",
+      "name": "Quantinuum (United States)"
+    },
+    "quantinuum": {
+      "branches": [
+        {
+          "ror": "03ssvsv78",
+          "inst_id": "I4396570658",
+          "name": "Quantinuum (United States)"
+        },
+        {
+          "ror": "0507j3z22",
+          "inst_id": "I4396570559",
+          "name": "Quantinuum (United Kingdom)"
+        }
+      ]
+    },
+    "quantinuum ltd": {
+      "ror": "0507j3z22",
+      "inst_id": "I4396570559",
+      "name": "Quantinuum (United Kingdom)"
+    },
+    "cambridge quantum": {
+      "ror": "0507j3z22",
+      "inst_id": "I4396570559",
+      "name": "Quantinuum (United Kingdom)"
+    },
+    "cambridge quantum computing": {
+      "ror": "0507j3z22",
+      "inst_id": "I4396570559",
+      "name": "Quantinuum (United Kingdom)"
+    },
+    "infleqtion": {
+      "ror": "049ykdj13",
+      "inst_id": "I4210140972",
+      "name": "ColdQuanta, Inc., DBA Infleqtion (United States)"
+    },
+    "coldquanta": {
+      "ror": "049ykdj13",
+      "inst_id": "I4210140972",
+      "name": "ColdQuanta, Inc., DBA Infleqtion (United States)"
+    },
+    "coldquanta inc": {
+      "ror": "049ykdj13",
+      "inst_id": "I4210140972",
+      "name": "ColdQuanta, Inc., DBA Infleqtion (United States)"
+    },
+    "shanghai engineering center for microsatellites": {
+      "ror": "05f6mer85",
+      "inst_id": "I4387154354",
+      "name": "Innovation Academy for Microsatellites of Chinese Academy of Sciences"
+    },
+    "psiquantum": {
+      "ror": "02yw0nw49",
+      "inst_id": "I4405263132",
+      "name": "PsiQuantum (United States)"
+    },
+    "psiquantum corp": {
+      "ror": "02yw0nw49",
+      "inst_id": "I4405263132",
+      "name": "PsiQuantum (United States)"
+    },
+    "ionq": {
+      "ror": "02ft1jb97",
+      "inst_id": "I4210119158",
+      "name": "IonQ (United States)"
+    },
+    "ionq inc": {
+      "ror": "02ft1jb97",
+      "inst_id": "I4210119158",
+      "name": "IonQ (United States)"
+    },
+    "rigetti computing": {
+      "ror": "04trkh314",
+      "inst_id": "I4210158803",
+      "name": "Rigetti Computing (United States)"
+    },
+    "rigetti": {
+      "ror": "04trkh314",
+      "inst_id": "I4210158803",
+      "name": "Rigetti Computing (United States)"
+    },
+    "quera computing": {
+      "ror": "01njdjw78",
+      "inst_id": "I4210111145",
+      "name": "QuEra Computing (United States)"
+    },
+    "quera computing inc": {
+      "ror": "01njdjw78",
+      "inst_id": "I4210111145",
+      "name": "QuEra Computing (United States)"
+    },
+    "pasqal": {
+      "ror": "00htggt94",
+      "inst_id": "I4387155786",
+      "name": "Pasqal (France)"
+    },
+    "alice bob": {
+      "ror": "05qrz8r95",
+      "inst_id": "I4405257842",
+      "name": "Alice & Bob (France)"
+    },
+    "riverlane": {
+      "ror": "001377z89",
+      "inst_id": "I4210087022",
+      "name": "Riverlane (United Kingdom)"
+    },
+    "nord quantique": {
+      "ror": "04x3age56",
+      "inst_id": "I4405292321",
+      "name": "Nord Quantique (Canada)"
+    },
+    "q ctrl": {
+      "inst_id": "Q_QCTRL",
+      "name": "Q-CTRL",
+      "city": "Sydney",
+      "lat": -33.8688,
+      "lng": 151.2093
+    },
+    "q ctrl pty ltd": {
+      "inst_id": "Q_QCTRL",
+      "name": "Q-CTRL",
+      "city": "Sydney",
+      "lat": -33.8688,
+      "lng": 151.2093
+    },
+    "q ctrl inc": {
+      "inst_id": "Q_QCTRL",
+      "name": "Q-CTRL",
+      "city": "Sydney",
+      "lat": -33.8688,
+      "lng": 151.2093
+    },
+    "quantum circuits inc": {
+      "inst_id": "Q_QUANTUM_CIRCUITS",
+      "name": "Quantum Circuits, Inc.",
+      "city": "New Haven",
+      "lat": 41.3083,
+      "lng": -72.9279
+    },
+    "qunnect": {
+      "inst_id": "Q_QUNNECT",
+      "name": "Qunnect Inc.",
+      "city": "Brooklyn",
+      "lat": 40.6782,
+      "lng": -73.9442
+    },
+    "qunnect inc": {
+      "inst_id": "Q_QUNNECT",
+      "name": "Qunnect Inc.",
+      "city": "Brooklyn",
+      "lat": 40.6782,
+      "lng": -73.9442
+    },
+    "eeroq": {
+      "inst_id": "Q_EEROQ",
+      "name": "EeroQ Corporation",
+      "city": "Chicago",
+      "lat": 41.8781,
+      "lng": -87.6298
+    },
+    "eeroq corporation": {
+      "inst_id": "Q_EEROQ",
+      "name": "EeroQ Corporation",
+      "city": "Chicago",
+      "lat": 41.8781,
+      "lng": -87.6298
+    },
+    "eeroq corp": {
+      "inst_id": "Q_EEROQ",
+      "name": "EeroQ Corporation",
+      "city": "Chicago",
+      "lat": 41.8781,
+      "lng": -87.6298
+    },
+    "laboratory for physical sciences": {
+      "inst_id": "Q_LPS",
+      "name": "Laboratory for Physical Sciences",
+      "city": "College Park",
+      "lat": 38.9897,
+      "lng": -76.9378
+    },
+    "hqs quantum simulations": {
+      "inst_id": "Q_HQS",
+      "name": "HQS Quantum Simulations GmbH",
+      "city": "Karlsruhe",
+      "lat": 49.0069,
+      "lng": 8.4037
+    },
+    "hqs quantum simulations gmbh": {
+      "inst_id": "Q_HQS",
+      "name": "HQS Quantum Simulations GmbH",
+      "city": "Karlsruhe",
+      "lat": 49.0069,
+      "lng": 8.4037
+    },
+    "quantum valley ideas laboratories": {
+      "inst_id": "Q_QVIL",
+      "name": "Quantum Valley Ideas Laboratories",
+      "city": "Waterloo",
+      "lat": 43.4643,
+      "lng": -80.5204
+    },
+    "quantum valley ideas lab": {
+      "inst_id": "Q_QVIL",
+      "name": "Quantum Valley Ideas Laboratories",
+      "city": "Waterloo",
+      "lat": 43.4643,
+      "lng": -80.5204
+    },
+    "quantum art": {
+      "inst_id": "Q_QUANTUM_ART",
+      "name": "Quantum Art",
+      "city": "Ness Ziona",
+      "lat": 31.9293,
+      "lng": 34.7987
+    },
+    "quantum art ltd": {
+      "inst_id": "Q_QUANTUM_ART",
+      "name": "Quantum Art",
+      "city": "Ness Ziona",
+      "lat": 31.9293,
+      "lng": 34.7987
+    },
+    "qc ware": {
+      "inst_id": "Q_QCWARE",
+      "name": "QC Ware Corporation",
+      "city": "Palo Alto",
+      "lat": 37.4419,
+      "lng": -122.143
+    },
+    "qc ware corporation": {
+      "inst_id": "Q_QCWARE",
+      "name": "QC Ware Corporation",
+      "city": "Palo Alto",
+      "lat": 37.4419,
+      "lng": -122.143
+    },
+    "qc ware corp": {
+      "inst_id": "Q_QCWARE",
+      "name": "QC Ware Corporation",
+      "city": "Palo Alto",
+      "lat": 37.4419,
+      "lng": -122.143
+    },
+    "hitachi cambridge laboratory": {
+      "inst_id": "Q_HITACHI_CAMBRIDGE",
+      "name": "Hitachi Cambridge Laboratory",
+      "city": "Cambridge",
+      "lat": 52.2053,
+      "lng": 0.1218
+    },
+    "hitachi cambridge lab": {
+      "inst_id": "Q_HITACHI_CAMBRIDGE",
+      "name": "Hitachi Cambridge Laboratory",
+      "city": "Cambridge",
+      "lat": 52.2053,
+      "lng": 0.1218
+    },
+    "qphox": {
+      "inst_id": "Q_QPHOX",
+      "name": "QphoX B.V.",
+      "city": "Delft",
+      "lat": 52.0116,
+      "lng": 4.3571
+    },
+    "qphox b v": {
+      "inst_id": "Q_QPHOX",
+      "name": "QphoX B.V.",
+      "city": "Delft",
+      "lat": 52.0116,
+      "lng": 4.3571
+    },
+    "qphox bv": {
+      "inst_id": "Q_QPHOX",
+      "name": "QphoX B.V.",
+      "city": "Delft",
+      "lat": 52.0116,
+      "lng": 4.3571
+    },
+    "oxford ionics": {
+      "inst_id": "Q_OXFORD_IONICS",
+      "name": "Oxford Ionics",
+      "city": "Oxford",
+      "lat": 51.752,
+      "lng": -1.2577
+    },
+    "oxford ionics limited": {
+      "inst_id": "Q_OXFORD_IONICS",
+      "name": "Oxford Ionics",
+      "city": "Oxford",
+      "lat": 51.752,
+      "lng": -1.2577
+    },
+    "oxford ionics ltd": {
+      "inst_id": "Q_OXFORD_IONICS",
+      "name": "Oxford Ionics",
+      "city": "Oxford",
+      "lat": 51.752,
+      "lng": -1.2577
+    },
+    "eleqtron": {
+      "inst_id": "Q_ELEQTRON",
+      "name": "eleQtron GmbH",
+      "city": "Siegen",
+      "lat": 50.8748,
+      "lng": 8.0243
+    },
+    "eleqtron gmbh": {
+      "inst_id": "Q_ELEQTRON",
+      "name": "eleQtron GmbH",
+      "city": "Siegen",
+      "lat": 50.8748,
+      "lng": 8.0243
+    },
+    "iii v lab": {
+      "ror": "0509ggw88",
+      "name": "III-V Lab"
+    },
+    "iii v labs": {
+      "ror": "0509ggw88",
+      "name": "III-V Lab"
+    },
+    "alcatel thales iii v lab": {
+      "ror": "0509ggw88",
+      "name": "III-V Lab"
+    },
+    "alcatel thales iii v labs": {
+      "ror": "0509ggw88",
+      "name": "III-V Lab"
+    },
+    "ligo hanford observatory": {
+      "inst_id": "Q_LIGO_HANFORD",
+      "name": "LIGO Hanford Observatory",
+      "city": "Richland",
+      "lat": 46.2857,
+      "lng": -119.2845
+    },
+    "institute of southwestern communication": {
+      "inst_id": "Q_ISC_CHENGDU",
+      "name": "Institute of Southwestern Communication",
+      "city": "Chengdu",
+      "lat": 30.5728,
+      "lng": 104.0668
+    },
+    "kipu quantum": {
+      "inst_id": "Q_KIPU_QUANTUM",
+      "name": "Kipu Quantum",
+      "city": "Berlin",
+      "lat": 52.52,
+      "lng": 13.405
+    },
+    "kipu quantum gmbh": {
+      "inst_id": "Q_KIPU_QUANTUM",
+      "name": "Kipu Quantum",
+      "city": "Berlin",
+      "lat": 52.52,
+      "lng": 13.405
+    },
+    "algorithmiq": {
+      "inst_id": "Q_ALGORITHMIQ",
+      "name": "Algorithmiq Ltd",
+      "city": "Helsinki",
+      "lat": 60.1699,
+      "lng": 24.9384
+    },
+    "algorithmiq ltd": {
+      "inst_id": "Q_ALGORITHMIQ",
+      "name": "Algorithmiq Ltd",
+      "city": "Helsinki",
+      "lat": 60.1699,
+      "lng": 24.9384
+    },
+    "algorithmiq limited": {
+      "inst_id": "Q_ALGORITHMIQ",
+      "name": "Algorithmiq Ltd",
+      "city": "Helsinki",
+      "lat": 60.1699,
+      "lng": 24.9384
+    },
+    "photonic inc": {
+      "inst_id": "Q_PHOTONIC_INC",
+      "name": "Photonic Inc.",
+      "city": "Coquitlam",
+      "lat": 49.2838,
+      "lng": -122.7932
+    },
+    "quix quantum": {
+      "inst_id": "Q_QUIX_QUANTUM",
+      "name": "QuiX Quantum B.V.",
+      "city": "Enschede",
+      "lat": 52.2215,
+      "lng": 6.8937
+    },
+    "quix quantum b v": {
+      "inst_id": "Q_QUIX_QUANTUM",
+      "name": "QuiX Quantum B.V.",
+      "city": "Enschede",
+      "lat": 52.2215,
+      "lng": 6.8937
+    },
+    "quix quantum bv": {
+      "inst_id": "Q_QUIX_QUANTUM",
+      "name": "QuiX Quantum B.V.",
+      "city": "Enschede",
+      "lat": 52.2215,
+      "lng": 6.8937
+    },
+    "orca computing": {
+      "inst_id": "Q_ORCA_COMPUTING",
+      "name": "ORCA Computing",
+      "city": "London",
+      "lat": 51.5074,
+      "lng": -0.1278
+    },
+    "orca computing ltd": {
+      "inst_id": "Q_ORCA_COMPUTING",
+      "name": "ORCA Computing",
+      "city": "London",
+      "lat": 51.5074,
+      "lng": -0.1278
+    },
+    "orca computing limited": {
+      "inst_id": "Q_ORCA_COMPUTING",
+      "name": "ORCA Computing",
+      "city": "London",
+      "lat": 51.5074,
+      "lng": -0.1278
+    },
+    "zhongguancun laboratory": {
+      "inst_id": "Q_ZGC_LAB",
+      "name": "Zhongguancun Laboratory",
+      "city": "Beijing",
+      "lat": 39.9042,
+      "lng": 116.4074
+    },
+    "zhongguancun lab": {
+      "inst_id": "Q_ZGC_LAB",
+      "name": "Zhongguancun Laboratory",
+      "city": "Beijing",
+      "lat": 39.9042,
+      "lng": 116.4074
+    },
+    "hon hai quantum computing research center": {
+      "ror": "01v3aym70",
+      "inst_id": "I4210108919",
+      "name": "Foxconn (Taiwan)"
+    },
+    "hon hai quantum computing center": {
+      "ror": "01v3aym70",
+      "inst_id": "I4210108919",
+      "name": "Foxconn (Taiwan)"
+    },
+    "hon hai research institute": {
+      "ror": "01v3aym70",
+      "inst_id": "I4210108919",
+      "name": "Foxconn (Taiwan)"
+    },
+    "cnr ino": {
+      "ror": "02dp3a879",
+      "inst_id": "I4210120496",
+      "name": "National Institute of Optics"
+    },
+    "ino cnr": {
+      "ror": "02dp3a879",
+      "inst_id": "I4210120496",
+      "name": "National Institute of Optics"
+    },
+    "parity quantum computing": {
+      "branches": [
+        {
+          "inst_id": "Q_PARITYQC",
+          "name": "Parity Quantum Computing GmbH",
+          "city": "Innsbruck",
+          "lat": 47.2692,
+          "lng": 11.4041
+        },
+        {
+          "inst_id": "Q_PARITYQC_DE",
+          "name": "Parity Quantum Computing Germany GmbH",
+          "city": "Hamburg",
+          "lat": 53.5511,
+          "lng": 9.9937
+        }
+      ]
+    },
+    "parity quantum computing gmbh": {
+      "branches": [
+        {
+          "inst_id": "Q_PARITYQC",
+          "name": "Parity Quantum Computing GmbH",
+          "city": "Innsbruck",
+          "lat": 47.2692,
+          "lng": 11.4041
+        },
+        {
+          "inst_id": "Q_PARITYQC_DE",
+          "name": "Parity Quantum Computing Germany GmbH",
+          "city": "Hamburg",
+          "lat": 53.5511,
+          "lng": 9.9937
+        }
+      ]
+    },
+    "parity quantum computing germany": {
+      "inst_id": "Q_PARITYQC_DE",
+      "name": "Parity Quantum Computing Germany GmbH",
+      "city": "Hamburg",
+      "lat": 53.5511,
+      "lng": 9.9937
+    },
+    "parity quantum computing germany gmbh": {
+      "inst_id": "Q_PARITYQC_DE",
+      "name": "Parity Quantum Computing Germany GmbH",
+      "city": "Hamburg",
+      "lat": 53.5511,
+      "lng": 9.9937
+    },
+    "planqc": {
+      "inst_id": "Q_PLANQC",
+      "name": "PlanQC GmbH",
+      "city": "Garching",
+      "lat": 48.2489,
+      "lng": 11.651
+    },
+    "planqc gmbh": {
+      "inst_id": "Q_PLANQC",
+      "name": "PlanQC GmbH",
+      "city": "Garching",
+      "lat": 48.2489,
+      "lng": 11.651
+    }
+  }
+}

@@ -1,7 +1,6 @@
 """Shared paper loading, text normalisation, kNN similarity, and probe helpers for topic workflows."""
 from __future__ import annotations
 
-import html
 import json
 import re
 import sqlite3
@@ -9,24 +8,13 @@ from pathlib import Path
 
 import numpy as np
 
+from pipeline.core.text import best_abstract, clean_title
 from pipeline.db.connection import open_readonly
 
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG_PATH = ROOT / "pipeline/config/topic_discovery.json"
 EMBED_CONFIG_PATH = ROOT / "pipeline/config/embedding.json"
 TAXONOMY_PATH = ROOT / "data/taxonomy.json"
-
-TAG_RE = re.compile(r"<[^>]+>")
-
-
-def clean_title(t: str | None) -> str:
-    t = t or ""
-    for _ in range(3):  # some titles are escaped more than once (Shor&amp;apos;s)
-        u = html.unescape(t)
-        if u == t:
-            break
-        t = u
-    return re.sub(r"\s+", " ", TAG_RE.sub("", t)).strip()
 
 
 def parse_json(v, default):
@@ -38,22 +26,27 @@ def parse_json(v, default):
         return default
 
 
-def load_papers(db_path: Path, serve_path: Path | None, model: str):
-    """Loads embedded research papers from staging, optionally restricted to papers present in serve_path."""
+def load_papers(db_path: Path, serve_path: Path | None, model: str, *, exclude_out_of_scope: bool = False):
+    """Loads embedded research papers from staging, optionally restricted to papers present in serve_path. A kept paper
+    comes with what its set-aside copies add (text and vector, through the *_effective views)."""
     with open_readonly(db_path) as con:
-        # Research papers only: reviews, news, comments etc. (classify_articles.py) get no topic and train nothing.
-        has_classes = con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='paper_classes'").fetchone()
-        research_only = ("WHERE p.paper_id NOT IN (SELECT paper_id FROM paper_classes WHERE is_research = 0)"
-                         if has_classes else "")
+        # Research, non-duplicate papers only: reviews/news/comments (classify_articles.py) and duplicate
+        # copies (deduplicate_papers.py) get no topic and never distort kNN neighborhoods or centroids.
+        tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        where_parts = ["p.paper_id NOT IN (SELECT paper_id FROM duplicate_papers)"]
+        if "paper_classes" in tables:
+            where_parts.append("p.paper_id NOT IN (SELECT paper_id FROM paper_classes WHERE is_research = 0)")
+        if exclude_out_of_scope and "paper_scope" in tables:
+            where_parts.append("p.paper_id NOT IN (SELECT paper_id FROM paper_scope WHERE in_scope = 0)")
         rows = con.execute(
             f"""
-            SELECT p.paper_id, p.title, p.year, p.venue_name,
-                   t.keywords, t.concepts, t.topics_detail, t.arxiv_categories,
-                   COALESCE(t.abstract_openalex, t.arxiv_abstract), e.vec, e.dim
+            SELECT p.paper_id, p.title, p.year, p.venue_id, p.venue_name,
+                   t.keywords, t.concepts, t.topics_detail, t.arxiv_primary, t.arxiv_categories,
+                   t.abstract_openalex, t.arxiv_abstract, t.abstract_crossref, t.abstract_fallback, e.vec, e.dim
             FROM papers p
-            JOIN paper_embeddings e ON e.paper_id = p.paper_id AND e.model = ?
-            LEFT JOIN paper_text t ON t.paper_id = p.paper_id
-            {research_only}
+            JOIN paper_embeddings_effective e ON e.paper_id = p.paper_id AND e.model = ?
+            JOIN paper_text_effective t ON t.paper_id = p.paper_id
+            WHERE {" AND ".join(where_parts)}
             ORDER BY p.paper_id
             """,
             (model,),
@@ -68,19 +61,25 @@ def load_papers(db_path: Path, serve_path: Path | None, model: str):
             keep = None
 
     papers, vecs = [], []
-    for pid, title, year, venue, kw, con_, td, axc, abstract, vec, dim in rows:
+    for pid, title, year, venue_id, venue, kw, con_, td, ax_prim, axc, ab_oa, ab_ax, ab_cr, ab_fb, vec, dim in rows:
         if keep is not None and pid not in keep:
             continue
+        abstract = best_abstract(ab_oa, ab_ax, ab_cr, ab_fb)
+        arxiv_cats = parse_json(axc, [])
+        if ax_prim and ax_prim not in arxiv_cats:
+            arxiv_cats = [ax_prim, *arxiv_cats]
         papers.append({
             "id": pid,
             "title": clean_title(title),
             "year": year,
+            "venue_id": venue_id,
             "venue": venue,
             "keywords": parse_json(kw, []),
             "concepts": parse_json(con_, []),
             "topics": parse_json(td, []),
-            "arxiv": parse_json(axc, []),
-            "abstract": abstract or "",
+            "arxiv_primary": ax_prim,
+            "arxiv": arxiv_cats,
+            "abstract": abstract,
         })
         vecs.append(np.frombuffer(vec, dtype=np.float32, count=dim))
 

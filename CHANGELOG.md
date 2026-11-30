@@ -2,6 +2,31 @@
 
 All notable changes to Qatalogue are documented in this file.
 
+## [0.2.0] - 2026-11-30
+
+### Added
+- **Offline reference DB (`make offline-data`):** Indexes the Zenodo ROR v2 dump, Crossref Retraction Watch CSV, and arXiv OAI-PMH records (`quant-ph`, `cond-mat`, `physics`) into `data/reference.db` (`ROR_DUMP=0`, `RETRACTION_WATCH=0`, `ARXIV_DUMP=0` opt-outs).
+- **Build preflight (`make preflight`):** Validates scope, embedding config, hand-curated inputs (`hand_inputs.py`), `POLITE_POOL_EMAIL`, SQLite 3.45.0+, and Node before fetching.
+- **Multi-source enrichment (`enrich_papers.py`):** Adds cached polite-pool clients with 21-day miss TTLs (`cache_store.py`) for Crossref, ORCID Public API, INSPIRE-HEP, DataCite, Europe PMC, PubMed E-utilities, OpenAIRE Graph, CC-BY/CC0 APS metadata, and one-time reverse arXiv lookups (`OPENAIRE=0`, `ORCID_INITIALS=0`, `REVERSE_ARXIV=0` opt-outs).
+- **Paper-level QIST scope gate:** Adds `paper_scope`, optional `data/scope_overrides.json`, `audit_scope_counts.py`, and `sample_scope_audit.py` to separate dedicated QIST venues from calibrated broad-scope relevance filtering.
+- **Curated institution aliases & search:** Expands `data/institution_aliases.json` (with `suggest_aliases.py`), populates `search_aliases`, enables `trigram remove_diacritics 1` on `authors_fts` / `institutions_fts`, and adds diacritic-folded short-term matching in `entryLists.ts`.
+- **Build gates & server performance:** Adds conservation, referential-integrity, embedding-health, statistical-drift, and hygiene gates (`check_build.py`, `make compact`), `Uint32Array` bitset faceting (`bitsetIndex.ts`), worker-thread + `SharedArrayBuffer` paper search (`dist/searchWorker.cjs`), canonical LRU/ETag caching, and strict input caps.
+
+### Changed
+- **Scope & ingestion:** Expands `pipeline/config/scope.json` from 16 to 42 venues with dedicated QIST exemption (`requires_topic_filter: false`), uniform broad-scope two-precision OpenAlex recall (`match: "any" | "primary"`), per-venue `doi_prefix`, non-destructive `ON CONFLICT` upserts, `referenced_works`, and unified text cleaning (`pipeline/core/text.py`).
+- **Reproducible deduplication & topic modeling:** Runs early multi-signal deduplication (`duplicates.py`) via `paper_coalesced` and `*_effective` views, All-but-the-Top embedding centering (`pipeline/core/embedding.py`), CSLS kNN topic discovery, and a calibrated two-stage topic + scope classifier (`classifier.py`).
+- **Entity resolution, credit & search build:** Uses Wilson/binomial institution resolution (`ror_gravity.py`), ROR successor/shell collapsing, CLDR-derived locations (`location_dimension`), Fellegi-Sunter LLR + constrained correlation clustering (`measure_merges.py`), `schemaVersion = 3` (replacing per-table fallbacks), aligned `named_*` institutional averages, paper-conserving network weights, centered FWHT int8 paper search, and `WITHOUT ROWID` / `VACUUM`+`ANALYZE` compaction.
+- **Privacy & licensing:** Excludes former/other surnames lacking the displayed family name from `search_aliases`, covers profile removals in correction templates, and updates provider/dataset/font notices (`LICENSE-DATA.md`, `public/LICENSE-DATASETS.txt`, `public/LICENSE-FONTS.txt`, `CITATION.cff`, `LicenseModal.tsx`).
+
+### Fixed
+- Fixed non-destructive OpenAlex re-imports, secondary affiliation recovery and quarantined `>15`-institution rows, ORCID non-Latin/initials/conflict handling, multi-token given-name inversion, reproducible merge resets (`openalex_ror`, `openalex_location_code`), per-source `paper_publisher_types` precedence/retries, serialized pipeline steps (`.NOTPARALLEL`), and `papers.ts` `frac_count`/`location_scope` parity.
+
+### Upgrading from 0.1.0
+- **Rebuild the database (`make all`):** Required for `schemaVersion = 3` (refuses older builds), `trigram remove_diacritics 1`, compacted layout, and the 42-venue scope.
+- **SQLite 3.45.0+ required** for Python `sqlite3` (enforced by `scripts/setup.sh`, preflight, CI, and `python:3.12-slim-trixie` in `Dockerfile`).
+- **Deploy `dist/searchWorker.cjs` with `dist/server.cjs`:** Production builds emit both bundles in `dist/`.
+- **Targets & config:** Added `NCBI_API_KEY`, `make all` opt-outs, `preflight`, `offline-data`, `compact`, `cache-prune`, and `measure-merges` (removed `make enrich-orcid-initials` and `--reuse-dedupe`); staging databases auto-migrate to v1 (`import.py --refresh` refreshes OpenAlex institution columns).
+
 ## [0.1.0] - 2026-11-27
 
 Initial public release.

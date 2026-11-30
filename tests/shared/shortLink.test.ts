@@ -175,3 +175,11 @@ test('decodeSpec rejects non-canonical bin widths with whitespace or leading zer
   }
   assert.ok(decodeSpec(['bar', 'year', '', 'papers', 'authors', '2', '']) !== null);
 });
+
+test('prototype-chain keys do not throw or collide in shortLink lookups', () => {
+  assert.doesNotThrow(() => expandSearch('?L=US&constructor=_t0'));
+  assert.doesNotThrow(() => toShortSearch('?constructor=1&toString=2'));
+  assert.doesNotThrow(() => toShortSearch('?fig=chart.constructor.toString.valueOf.hasOwnProperty'));
+  assert.doesNotThrow(() => expandSearch('?F=chart.constructor.toString.valueOf.hasOwnProperty'));
+  assert.equal(expandSearch('?L=US&constructor=_t0'), '?location=US&constructor=_t0');
+});

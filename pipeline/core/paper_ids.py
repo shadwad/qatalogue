@@ -8,12 +8,7 @@ from __future__ import annotations
 import sqlite3
 
 
-def _norm_doi(doi: str | None) -> str | None:
-    doi = (doi or "").strip().lower()
-    for prefix in ("https://doi.org/", "http://doi.org/", "doi:"):
-        if doi.startswith(prefix):
-            doi = doi[len(prefix):]
-    return doi or None
+from pipeline.core.identifiers import normalize_doi_or_none as _norm_doi
 
 
 class PaperIds:

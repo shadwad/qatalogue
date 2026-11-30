@@ -90,7 +90,13 @@ export function filterThresholdedEntries(
       }
       if (opts.avgContributionMin > 0) {
         const coreFaculty = isResearcherEntry(entry) ? 1 : Number(entry.core_faculty_count ?? 0);
-        if (coreFaculty <= 0 || round9(score / coreFaculty) < opts.avgContributionMin) {
+        if (coreFaculty <= 0) return false;
+        const avgScore = !isResearcherEntry(entry) && typeof entry.average_score === 'number'
+          ? entry.average_score
+          : !isResearcherEntry(entry) && typeof entry.named_total_fractional_score === 'number'
+            ? entry.named_total_fractional_score / coreFaculty
+            : score / coreFaculty;
+        if (round9(avgScore) < opts.avgContributionMin) {
           return false;
         }
       }

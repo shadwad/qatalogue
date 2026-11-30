@@ -25,7 +25,7 @@ if (!dbPath) {
 process.env.DB_PATH = dbPath;
 
 const r9 = (x: unknown) => (typeof x === 'number' ? Math.round(x * 1e9) / 1e9 : x);
-const institutionView = (rows: readonly InstitutionEntry[]) => rows.map(r => [r.institution_id, r9(r.total_fractional_score), r.paper_count, r.core_faculty_count]);
+const institutionView = (rows: readonly InstitutionEntry[]) => rows.map(r => [r.institution_id, r9(r.total_fractional_score), r9(r.average_score), r.paper_count, r.core_faculty_count]);
 const researcherView = (rows: readonly ResearcherEntry[]) => rows.map(r => [r.author_id, r9(r.total_fractional_score), r.paper_count, r.latest_affiliation, r.location_code, r.max_year]);
 const asSet = (rows: unknown[][]) => rows.map(r => JSON.stringify(r)).sort();
 
@@ -60,9 +60,9 @@ test('every path that can answer a request gives the same entries', async () => 
     { query: { average_threshold: '0.05' }, expect: 'summary', also: ['threshold'] },
     { query: { metric_mode: 'total_count', average_threshold: '0.5' }, expect: 'summary', also: ['threshold'] },
     { query: { venue, institutional_threshold: String(institutionMedian) }, expect: 'dimension', also: ['threshold'] },
-    { query: { search: name }, expect: 'summary', also: ['facts'], ordered: false },   // search ranks by match, facts by score
-    { query: { search: name.slice(0, 1) }, expect: 'summary', also: ['facts'], ordered: false },
-    { query: { search: name.slice(0, 2) }, expect: 'summary', also: ['facts'], ordered: false },
+    { query: { search: name }, expect: 'summary', also: ['facts'] },
+    { query: { search: name.slice(0, 1) }, expect: 'summary', also: ['facts'] },
+    { query: { search: name.slice(0, 2) }, expect: 'summary', also: ['facts'] },
   ];
   for (const c of institutionCases) {
     const f = await readListFilters(c.query);
@@ -84,9 +84,9 @@ test('every path that can answer a request gives the same entries', async () => 
     { query: { topic }, expect: 'dimension', also: ['facts'] },
     { query: { individual_threshold: String(researcherMedian) }, expect: 'summary', also: ['facts'] },
     { query: { venue, individual_threshold: String(researcherMedian) }, expect: 'dimension', also: ['facts'] },
-    { query: { search: authorName }, expect: 'summary', also: ['facts'], ordered: false },
-    { query: { search: authorName.slice(0, 1) }, expect: 'summary', also: ['facts'], ordered: false },
-    { query: { search: authorName.slice(0, 2) }, expect: 'summary', also: ['facts'], ordered: false },
+    { query: { search: authorName }, expect: 'summary', also: ['facts'] },
+    { query: { search: authorName.slice(0, 1) }, expect: 'summary', also: ['facts'] },
+    { query: { search: authorName.slice(0, 2) }, expect: 'summary', also: ['facts'] },
   ];
   for (const c of researcherCases) {
     const f = await readListFilters(c.query);
@@ -144,7 +144,18 @@ test('pipeline default summaries match server entry lists and serve.db generated
     const python = process.env.PYTHON || (fs.existsSync(venvPython) ? venvPython : 'python3');
     execFileSync(
       python,
-      ['-c', 'from pipeline.scripts import build_default_summary, finalize_build; build_default_summary.main(); finalize_build.finalize()'],
+      ['-c', [
+        'import os, shutil',
+        'from pipeline.core.publish import compact_database',
+        'from pipeline.scripts import build_default_summary, finalize_build',
+        'build_default_summary.main()',
+        // make locations, then make compact: finalize needs both before it moves anything.
+        'config = os.path.join(os.environ["PUBLIC_DIR"], "config")',
+        'os.makedirs(config, exist_ok=True)',
+        'shutil.copy(os.environ["LOCATION_MAPPING_PATH"], os.path.join(config, "location_mapping.json.tmp"))',
+        'compact_database(os.environ["SERVE_DB_PATH"] + ".tmp")',
+        'finalize_build.finalize()',
+      ].join('\n')],
       {
         cwd: repoRoot,
         env: {

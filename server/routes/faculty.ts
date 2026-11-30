@@ -1,10 +1,10 @@
 import express from 'express';
 import { getDb } from '../services/db';
 import { excludePlaceholders } from '../services/placeholders';
-import { sendCachedDetail, sendDetailFromCache } from '../services/cache';
+import { sendCachedDetailAsync, sendDetailFromCacheAsync } from '../services/cache';
 import { factMetricExpression, queryId, round9, sendError } from '../services/utils';
-import { addPaging, readListFilters } from '../services/listFilters';
-import { addFactFilters } from '../services/paperFilters';
+import { addPaging, canonicalListFilterKey, readListFilters } from '../services/listFilters';
+import { addFactFilters, authorInstLocationPredicate } from '../services/paperFilters';
 
 interface FacultyRow {
   author_id: string;
@@ -20,9 +20,10 @@ const db = getDb();
 
 router.get('/', async (req, res) => {
   try {
-    if (sendDetailFromCache(req, res)) return;
     const instId = queryId(req.query.inst_id, 'inst_id', true)!;
     const f = await readListFilters(req.query as Record<string, unknown>);
+    const cacheKey = canonicalListFilterKey('detail:faculty', f, { instId });
+    if (await sendDetailFromCacheAsync(req, res, cacheKey)) return;
     const metricExpr = factMetricExpression(f.metricMode, 'a2i', true);
 
     let query = `
@@ -39,7 +40,7 @@ router.get('/', async (req, res) => {
       WHERE a2i.institution_id = ?${excludePlaceholders('a2i.author_id')}
     `;
     const params: unknown[] = [instId];
-    query = addFactFilters(query, params, f, 'a2i', "UPPER(COALESCE(i.location_code, a2i.location_code, ''))");
+    query = addFactFilters(query, params, f, 'a2i', authorInstLocationPredicate('a2i', f.locations));
 
     query += `
       GROUP BY a2i.author_id
@@ -54,7 +55,7 @@ router.get('/', async (req, res) => {
     query = addPaging(query, params, f);
 
     const faculty = db.prepare(query).all(...params) as FacultyRow[];
-    sendCachedDetail(req, res, { faculty });
+    await sendCachedDetailAsync(req, res, { faculty }, cacheKey);
   } catch (error) {
     sendError(res, error);
   }

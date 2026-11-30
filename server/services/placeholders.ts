@@ -1,36 +1,21 @@
-import { getDb, onDatabaseChange } from './db';
-
 /**
- * Placeholder authors ("Anonymous", …), flagged by the pipeline (authors.is_placeholder).
- * They still count towards institution scores, but are not researchers: route queries that read the
- * fact tables directly use these helpers to keep them out of researcher lists and faculty counts.
- * (The precomputed performance_summary tables already exclude them.)
+ * Placeholder authors ("Anonymous", …) and suppressed researchers, flagged by the pipeline (authors.is_placeholder = 1).
+ * They still count towards total institution scores, but are not listed as researchers or counted in faculty denominators.
+ * Uses the partial index `idx_authors_placeholder ON authors(author_id) WHERE is_placeholder = 1` via constant-size
+ * `NOT EXISTS` predicates instead of inlining thousands of literal IDs into every SQL statement.
  */
-let cachedIds: string[] | null = null;
-onDatabaseChange(() => { cachedIds = null; });
 
-function placeholderIds(): string[] {
-  if (cachedIds === null) {
-    try {
-      cachedIds = (getDb().prepare('SELECT author_id FROM authors WHERE is_placeholder = 1').all() as { author_id: string }[])
-        .map(r => r.author_id);
-    } catch {
-      cachedIds = []; // older serve.db without the column
-    }
-  }
-  return cachedIds;
+/** SQL boolean predicate true when `<column>` refers to a named (non-placeholder) author. */
+export function namedCondition(column: string): string {
+  return `NOT EXISTS (SELECT 1 FROM authors _p WHERE _p.author_id = ${column} AND _p.is_placeholder = 1)`;
 }
 
-const sqlList = () => placeholderIds().map(id => `'${id.replace(/'/g, "''")}'`).join(',');
-
-/** `AND <column> NOT IN (…placeholders)` — or nothing when there are none. */
+/** `AND NOT EXISTS (... is_placeholder = 1)`: leaves placeholder authors out. */
 export function excludePlaceholders(column: string): string {
-  return placeholderIds().length ? ` AND ${column} NOT IN (${sqlList()})` : '';
+  return ` AND ${namedCondition(column)}`;
 }
 
 /** COUNT(DISTINCT <column>) that ignores placeholder authors (for faculty counts). */
 export function namedAuthorCount(column: string): string {
-  return placeholderIds().length
-    ? `COUNT(DISTINCT CASE WHEN ${column} IN (${sqlList()}) THEN NULL ELSE ${column} END)`
-    : `COUNT(DISTINCT ${column})`;
+  return `COUNT(DISTINCT CASE WHEN EXISTS (SELECT 1 FROM authors _p WHERE _p.author_id = ${column} AND _p.is_placeholder = 1) THEN NULL ELSE ${column} END)`;
 }

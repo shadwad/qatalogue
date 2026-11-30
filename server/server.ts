@@ -3,6 +3,7 @@ import { createApp } from './app';
 import { closeDb } from './services/db';
 import { warmPaperSearch } from './services/paperSearch';
 import { warmEmbedder } from './services/embedder';
+import { shutdownSearchWorker } from './services/searchWorkerClient';
 
 async function startServer() {
   // PORT picks the port, so a second server (a test, a trial build) can run beside the usual one; without it, 3000.
@@ -54,6 +55,7 @@ async function startServer() {
     if (warmupTimer) clearTimeout(warmupTimer);
     console.log(`Received ${signal}; shutting down gracefully...`);
     const force = setTimeout(() => {
+      void shutdownSearchWorker();
       closeDb();
       process.exit(1);
     }, 10_000);
@@ -61,8 +63,10 @@ async function startServer() {
     server.closeIdleConnections?.();
     server.close(() => {
       clearTimeout(force);
-      closeDb();
-      process.exit(0);
+      void shutdownSearchWorker().finally(() => {
+        closeDb();
+        process.exit(0);
+      });
     });
   };
   process.on('SIGTERM', () => shutdown('SIGTERM'));

@@ -1,6 +1,5 @@
 import express from 'express';
-import { databaseGeneratedAt, getDb, hasTable, onDatabaseChange } from '../services/db';
-import { excludePlaceholders } from '../services/placeholders';
+import { databaseGeneratedAt, getDb, onDatabaseChange } from '../services/db';
 import { sendError, UnavailableError } from '../services/utils';
 
 /**
@@ -28,14 +27,9 @@ router.get('/', (_req, res) => {
         .get() as { year_min: number | null; year_max: number | null };
       if (row.year_min === null || row.year_max === null) throw new UnavailableError('No publication years in dataset (run: make all).');
       const count = (sql: string) => (db.prepare(sql).get() as { n: number }).n;
-      const summary = hasTable('performance_summary');
       const totals = {
-        institution: summary
-          ? count("SELECT COUNT(DISTINCT s.entity_id) AS n FROM performance_summary s JOIN institutions i ON i.inst_id = s.entity_id WHERE s.entity_type = 'institution' AND i.display_name IS NOT NULL AND TRIM(i.display_name) <> ''")
-          : count("SELECT COUNT(DISTINCT a2i.institution_id) AS n FROM author_institution_paper_facts a2i JOIN institutions i ON i.inst_id = a2i.institution_id WHERE i.display_name IS NOT NULL AND TRIM(i.display_name) <> ''"),
-        researcher: summary
-          ? count("SELECT COUNT(DISTINCT s.entity_id) AS n FROM performance_summary s JOIN authors a ON a.author_id = s.entity_id WHERE s.entity_type = 'researcher' AND a.name IS NOT NULL AND TRIM(a.name) <> ''")
-          : count(`SELECT COUNT(DISTINCT apf.author_id) AS n FROM author_paper_facts apf JOIN authors a ON a.author_id = apf.author_id WHERE a.name IS NOT NULL AND TRIM(a.name) <> ''${excludePlaceholders('apf.author_id')}`),
+        institution: count("SELECT COUNT(DISTINCT s.entity_id) AS n FROM performance_summary s JOIN institutions i ON i.inst_id = s.entity_id WHERE s.entity_type = 'institution' AND i.display_name IS NOT NULL AND TRIM(i.display_name) <> ''"),
+        researcher: count("SELECT COUNT(DISTINCT s.entity_id) AS n FROM performance_summary s JOIN authors a ON a.author_id = s.entity_id WHERE s.entity_type = 'researcher' AND a.name IS NOT NULL AND TRIM(a.name) <> ''"),
         paper: count('SELECT COUNT(*) AS n FROM paper_facts'),
       };
       cached = {

@@ -1,7 +1,10 @@
 /**
- * Generates public/config/location_mapping.json from observed data codes and CLDR metadata (shared/locationNames.ts).
+ * Generates public/config/location_mapping.json from the location codes the served institutions carry and CLDR metadata
+ * (shared/locationNames.ts).
  *
- *   npx tsx scripts/build-locations.ts              codes from data/staging.db (what `make database` uses)
+ *   npx tsx scripts/build-locations.ts --staged     codes from the build (serve.db.tmp), written as location_mapping.json.tmp
+ *                                                   for finalize_build.py (what `make locations` runs, after `make canonical`)
+ *   npx tsx scripts/build-locations.ts              codes from the live data/serve.db
  *   npx tsx scripts/build-locations.ts --all        every location, for a fresh clone with no data yet
  *   npx tsx scripts/build-locations.ts --out FILE   write somewhere else (the existing file is left alone)
  *   npx tsx scripts/build-locations.ts --compare    write nothing; list how the result differs from the current file
@@ -46,11 +49,14 @@ const opts = parseArgs(process.argv.slice(2));
 const publicDirectory = process.env.PUBLIC_DIR ?? path.join(root, 'public');
 const baseTarget = opts.out ?? process.env.LOCATION_MAPPING_PATH ?? path.join(publicDirectory, 'config', 'location_mapping.json');
 const target = opts.staged && !opts.compare ? `${baseTarget}.tmp` : baseTarget;
-const stagingPath = process.env.STAGING_DB_PATH ?? path.join(root, 'data', 'staging.db');
+const servePath = process.env.SERVE_DB_PATH ?? path.join(root, 'data', 'serve.db');
+const sourcePath = opts.staged ? `${servePath}.tmp` : servePath;
 
 function observedCodes(): string[] {
-  if (!existsSync(stagingPath)) throw new Error(`${stagingPath} does not exist. Run \`make import\` first, or use --all to list every location.`);
-  const db = new Database(stagingPath, { readonly: true, fileMustExist: true });
+  if (!existsSync(sourcePath)) {
+    throw new Error(`${sourcePath} does not exist. ${opts.staged ? 'Run `make canonical` first' : 'Build the data first'}, or use --all to list every location.`);
+  }
+  const db = new Database(sourcePath, { readonly: true, fileMustExist: true });
   try {
     const rows = db.prepare(`SELECT DISTINCT location_code AS code FROM institutions`).all() as { code: string | null }[];
     return rows.map(r => (r.code ?? '').trim().toUpperCase()).filter(Boolean);

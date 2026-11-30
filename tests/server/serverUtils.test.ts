@@ -122,9 +122,22 @@ test('addFactDimensionFilters handles plain, compound, and degenerate "+" filter
   assert.deepEqual(run(['+']), []);
   assert.deepEqual(run(['+++'], [], [' + ']), []);
   assert.deepEqual(run(['+', 't1']), ['p1', 'p2']);
-  assert.equal(
-    addFactDimensionFilters('SELECT paper_id FROM facts f WHERE 1=1', [], [], [], 'f', ['superconducting'], false),
-    'SELECT paper_id FROM facts f WHERE 1=1 AND 1 = 0',
-  );
+  assert.deepEqual(run([], [], ['superconducting']), ['p1']);
   db.close();
+});
+
+test('foldSearchDiacritics and splitSearchTerms fold short terms and preserve >=3-char FTS queries', async () => {
+  const { foldSearchDiacritics, splitSearchTerms } = await import('../../server/services/utils');
+
+  assert.equal(foldSearchDiacritics('Kühne'), 'kuhne');
+  assert.equal(foldSearchDiacritics('Płoński'), 'plonski');
+  assert.equal(foldSearchDiacritics('Sørensen'), 'sorensen');
+  assert.equal(foldSearchDiacritics('Groß'), 'gross');
+
+  assert.deepEqual(splitSearchTerms('TU Delft'), { ftsQuery: '"Delft"*', shortTerms: ['tu'] });
+  assert.deepEqual(splitSearchTerms('CU Boulder'), { ftsQuery: '"Boulder"*', shortTerms: ['cu'] });
+  assert.deepEqual(splitSearchTerms('MIT'), { ftsQuery: '"MIT"*', shortTerms: [] });
+  assert.deepEqual(splitSearchTerms('Jö'), { ftsQuery: '', shortTerms: ['jo'] });
+  // NFD-decomposed 2-character diacritic token ("Jo\u0308") stays a shortTerm rather than an invalid 2-char trigram.
+  assert.deepEqual(splitSearchTerms('Jo\u0308'), { ftsQuery: '', shortTerms: ['jo'] });
 });

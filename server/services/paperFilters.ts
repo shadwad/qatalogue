@@ -1,4 +1,3 @@
-import { hasTable } from './db';
 import {
   queryNumber,
   readLocationList,
@@ -79,7 +78,6 @@ export function addFactFilters(
     filters.venues,
     alias,
     filters.platforms,
-    filters.platforms.length ? hasTable('paper_platforms') : true,
   );
   sql = addPaperSetFilter(sql, params, filters.paperSet, alias);
   if (filters.locations.length) {
@@ -88,6 +86,18 @@ export function addFactFilters(
     params.push(...filters.locations);
   }
   return sql;
+}
+
+/** Index-friendly location predicate on `author_institution_paper_facts` (aliased `factAlias`), whose location_code
+ * the build writes in uppercase as the institution has it, so `idx_author_inst_location` answers it directly. */
+export function authorInstLocationPredicate(
+  factAlias: string,
+  locations: readonly string[],
+): (placeholders: string) => string {
+  const hasUnknown = locations.includes('');
+  return placeholders => (hasUnknown
+    ? `(${factAlias}.location_code IN (${placeholders}) OR ${factAlias}.location_code IS NULL)`
+    : `${factAlias}.location_code IN (${placeholders})`);
 }
 
 /**
@@ -105,10 +115,10 @@ export function paperFilterWhere(filters: PaperFilters, skip: 'topics' | 'platfo
   };
   const hasUnknown = applied.locations.includes('');
   const where = addFactFilters(' WHERE 1=1', params, applied, 'f',
-    placeholders => hasUnknown
-      ? `f.paper_id IN (SELECT a.paper_id FROM author_institution_paper_facts a LEFT JOIN institutions i ON i.inst_id = a.institution_id
-          WHERE UPPER(COALESCE(i.location_code, a.location_code, '')) IN (${placeholders}) OR COALESCE(i.location_code, a.location_code) IS NULL)`
-      : `f.paper_id IN (SELECT a.paper_id FROM author_institution_paper_facts a LEFT JOIN institutions i ON i.inst_id = a.institution_id
-          WHERE UPPER(COALESCE(i.location_code, a.location_code, '')) IN (${placeholders}))`);
+    placeholders => (hasUnknown
+      ? `f.paper_id IN (SELECT a.paper_id FROM author_institution_paper_facts a
+          WHERE a.location_code IN (${placeholders}) OR a.location_code IS NULL)`
+      : `f.paper_id IN (SELECT a.paper_id FROM author_institution_paper_facts a
+          WHERE a.location_code IN (${placeholders}))`));
   return { where, params };
 }

@@ -1,19 +1,21 @@
 #!/usr/bin/env python3
 """
-Atomically promote serve.db.tmp to serve.db along with updated default summaries and public config JSONs.
+Put the checked build live: move serve.db.tmp over serve.db, together with the default summaries and the site's config
+files (venues.json and corpus.json from the scope, taxonomy.json from data/taxonomy.json, and location_mapping.json from
+`make locations`).
 
-Switches serve.db.tmp out of WAL mode before renaming so no stale -wal sidecar remains beside serve.db,
-and moves config/summary files first before swapping serve.db (which triggers server/services/db.ts reload).
+The database must have been compacted (`make compact`, before `make check`), so this step only moves files. Everything
+is checked before anything moves; serve.db moves last, since the server switches when it sees the new file
+(server/services/db.ts).
 """
 import gzip
 import json
 import os
-import sqlite3
 import sys
 from datetime import datetime, timezone
 
 from pipeline.core.logger import setup_pipeline_logger
-from pipeline.core.publish import DEFAULT_SUMMARIES, PUBLIC_DIR
+from pipeline.core.publish import DEFAULT_SUMMARIES, PUBLIC_DIR, TAXONOMY_PATH, export_public_taxonomy, not_compacted
 from pipeline.core.scope import corpus_catalog, load_scope, venues_catalog
 from pipeline.db.connection import SERVE_DB_PATH
 
@@ -25,13 +27,18 @@ class FinalizeError(Exception):
 
 
 def prepare(serve_path: str, public_dir: str, scope) -> list[tuple[str, str]]:
-    """Checks the files a swap needs and writes the scope's lists as .tmp files. Returns (source, destination) pairs in the
-    order to move them; raises FinalizeError, having moved nothing, when anything is missing."""
+    """Checks the files a swap needs and writes the scope's lists and the sidebar taxonomy as .tmp files. Returns
+    (source, destination) pairs in the order to move them; raises FinalizeError, having moved nothing, when anything is
+    missing."""
     tmp_db = serve_path + ".tmp"
-    missing = [p for p in [tmp_db] + [os.path.join(public_dir, name + ".tmp") for name in DEFAULT_SUMMARIES]
+    mapping = os.path.join(public_dir, "config", "location_mapping.json")
+    missing = [p for p in [tmp_db, mapping + ".tmp"] + [os.path.join(public_dir, name + ".tmp") for name in DEFAULT_SUMMARIES]
                if not os.path.exists(p)]
     if missing:
         raise FinalizeError("missing: " + ", ".join(missing) + " (did the build steps fail?)")
+    problem = not_compacted(tmp_db)
+    if problem:
+        raise FinalizeError(f"{tmp_db} is not ready to serve ({problem}): run make compact, then make check")
 
     moves = [(os.path.join(public_dir, name + ".tmp"), os.path.join(public_dir, name)) for name in DEFAULT_SUMMARIES]
     # The site's venue list and its description of the corpus follow the scope the build served, so a new venue
@@ -43,28 +50,12 @@ def prepare(serve_path: str, public_dir: str, scope) -> list[tuple[str, str]]:
             json.dump(content, f, indent=2, ensure_ascii=False)
             f.write('\n')
         moves.append((target + '.tmp', target))
-    for name in ("taxonomy.json", "location_mapping.json"):
-        target = os.path.join(public_dir, 'config', name)
-        if os.path.exists(target + '.tmp'):
-            moves.append((target + '.tmp', target))
+    taxonomy = os.path.join(public_dir, 'config', 'taxonomy.json')
+    export_public_taxonomy(json.loads(TAXONOMY_PATH.read_text(encoding="utf-8")), taxonomy + '.tmp')
+    moves.append((taxonomy + '.tmp', taxonomy))
+    moves.append((mapping + '.tmp', mapping))
     moves.append((tmp_db, serve_path))  # last: the server switches when it sees this one
     return moves
-
-
-def leave_wal_mode(db_path: str) -> None:
-    """Analyses query planner statistics, folds the write-ahead log into the database and switches to default journal."""
-    conn = sqlite3.connect(db_path)
-    try:
-        conn.execute("ANALYZE")
-        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-        mode = conn.execute("PRAGMA journal_mode=DELETE").fetchone()[0]
-    finally:
-        conn.close()
-    if mode != "delete":
-        raise FinalizeError(f"could not switch {db_path} out of WAL mode (journal mode is {mode})")
-    for suffix in ("-wal", "-shm"):
-        if os.path.exists(db_path + suffix):
-            os.remove(db_path + suffix)
 
 
 def sync_default_summary_timestamps(tmp_db: str, public_dir: str) -> None:
@@ -99,7 +90,6 @@ def sync_default_summary_timestamps(tmp_db: str, public_dir: str) -> None:
 def finalize(serve_path: str = SERVE_DB_PATH, public_dir: str = PUBLIC_DIR, scope=None) -> None:
     scope = scope or load_scope()
     moves = prepare(serve_path, public_dir, scope)
-    leave_wal_mode(serve_path + ".tmp")
     sync_default_summary_timestamps(serve_path + ".tmp", public_dir)
     for src, dest in moves:
         os.replace(src, dest)

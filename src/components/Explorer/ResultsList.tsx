@@ -122,6 +122,7 @@ export function ResultsList({
     );
   }
 
+  const virtualRows = rowVirtualizer.getVirtualItems();
   return (
     <div className={`w-full max-w-screen-2xl mx-auto transition-opacity duration-200 ${paperQueryPending ? 'opacity-50' : ''}`}>
       <div
@@ -131,28 +132,17 @@ export function ResultsList({
           position: 'relative',
         }}
       >
-        {rowVirtualizer.getVirtualItems().map(virtualRow => {
-          const inst = entries[virtualRow.index];
-          const uniqueKey = entryId(inst);
-          const isExpanded = expandedRows.has(uniqueKey);
-
-          return (
-            <div
-              key={virtualRow.key}
-              style={{
-                position: 'absolute',
-                top: 0,
-                left: 0,
-                width: '100%',
-                transform: `translateY(${virtualRow.start}px)`,
-              }}
-            >
-              <div data-index={virtualRow.index} ref={rowVirtualizer.measureElement}>
-                <ExplorerRow inst={inst} index={virtualRow.index} isExpanded={isExpanded} toggleRow={toggleRow} />
+        {/* Keep visible rows in flow so resizing one moves its siblings in the same paint. */}
+        <div className="absolute inset-x-0 top-0" style={{ transform: `translateY(${virtualRows[0]?.start ?? 0}px)` }}>
+          {virtualRows.map(virtualRow => {
+            const inst = entries[virtualRow.index];
+            return (
+              <div key={virtualRow.key} data-index={virtualRow.index} ref={rowVirtualizer.measureElement}>
+                <ExplorerRow inst={inst} index={virtualRow.index} isExpanded={expandedRows.has(entryId(inst))} toggleRow={toggleRow} />
               </div>
-            </div>
-          );
-        })}
+            );
+          })}
+        </div>
       </div>
     </div>
   );

@@ -8,7 +8,7 @@ const CORRECTION_BODY = [
   'Name:',
   'ORCID iD or a link to the record on Qatalogue:',
   '',
-  "What's wrong (affiliation, missing papers, two records that are one person, ...):",
+  "What's wrong or should be removed (affiliation, missing papers, two records that are one person, a former name, ...):",
   '',
 ].join('\r\n');
 

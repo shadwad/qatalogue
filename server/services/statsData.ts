@@ -1,7 +1,7 @@
 /**
  * Per-paper lookups and entity filters for the statistics routes (server/routes/stats.ts), cached per database build.
  */
-import { getDb, hasTable, onDatabaseChange } from './db';
+import { getDb, onDatabaseChange } from './db';
 import { excludePlaceholders } from './placeholders';
 import { InputError } from './utils';
 
@@ -18,8 +18,7 @@ const DIMENSIONS: Record<DimensionKey, string> = {
   venue: "SELECT paper_id, venue_name AS value FROM paper_facts WHERE venue_name <> ''",
   region: `SELECT DISTINCT a.paper_id, d.region AS value
     FROM author_institution_paper_facts a
-    LEFT JOIN institutions i ON i.inst_id = a.institution_id
-    JOIN location_dimension d ON UPPER(d.location_code) = UPPER(COALESCE(i.location_code, a.location_code))
+    JOIN location_dimension d ON d.location_code = a.location_code
     WHERE d.region <> ''`,
   year: 'SELECT paper_id, CAST(year AS TEXT) AS value FROM paper_facts WHERE year IS NOT NULL',
 };
@@ -31,15 +30,11 @@ export function getValuesByPaper(dimension: string): Map<string, string[]> {
   let map = valuesCache.get(dimension);
   if (!map) {
     map = new Map();
-    const ready = (dimension !== 'platform' || hasTable('paper_platforms'))
-      && (dimension !== 'region' || hasTable('location_dimension'));
-    if (ready) {
-      const rows = db.prepare(DIMENSIONS[dimension as DimensionKey]).all() as { paper_id: string; value: string }[];
-      for (const { paper_id, value } of rows) {
-        const list = map.get(paper_id);
-        if (list) list.push(value);
-        else map.set(paper_id, [value]);
-      }
+    const rows = db.prepare(DIMENSIONS[dimension as DimensionKey]).all() as { paper_id: string; value: string }[];
+    for (const { paper_id, value } of rows) {
+      const list = map.get(paper_id);
+      if (list) list.push(value);
+      else map.set(paper_id, [value]);
     }
     valuesCache.set(dimension, map);
   }
@@ -73,7 +68,45 @@ export function getTeamSizeByPaper(): Map<string, number> {
   return teamSizeByPaper;
 }
 
-onDatabaseChange(() => { valuesCache.clear(); affiliationsByPaper = null; teamSizeByPaper = null; });
+export interface PaperInstShareProfile {
+  /** Normalization denominator `1 - Σ_r s_r^2` so bilateral weights `2 s_i s_j / denom` sum to 1 per paper. */
+  denom: number;
+  shares: Map<string, number>;
+}
+let instSharesByPaper: Map<string, PaperInstShareProfile> | null = null;
+export function getPaperInstShares(): Map<string, PaperInstShareProfile> {
+  if (!instSharesByPaper) {
+    const raw = new Map<string, Array<[string, number]>>();
+    const rows = db.prepare(
+      'SELECT paper_id, institution_id, SUM(adjusted_fractional_share) AS share FROM author_institution_paper_facts GROUP BY paper_id, institution_id',
+    ).all() as { paper_id: string; institution_id: string; share: number }[];
+    for (const r of rows) {
+      let list = raw.get(r.paper_id);
+      if (!list) { list = []; raw.set(r.paper_id, list); }
+      list.push([r.institution_id, Math.max(0, Number(r.share) || 0)]);
+    }
+    const next = new Map<string, PaperInstShareProfile>();
+    for (const [paperId, entries] of raw) {
+      if (entries.length < 2) continue;
+      let total = 0;
+      for (const [, v] of entries) total += v;
+      if (total <= 0) continue;
+      const shares = new Map<string, number>();
+      let sumSq = 0;
+      for (const [instId, v] of entries) {
+        const s = v / total;
+        shares.set(instId, s);
+        sumSq += s * s;
+      }
+      const denom = 1 - sumSq;
+      if (denom > 1e-12) next.set(paperId, { denom, shares });
+    }
+    instSharesByPaper = next;
+  }
+  return instSharesByPaper;
+}
+
+onDatabaseChange(() => { valuesCache.clear(); affiliationsByPaper = null; teamSizeByPaper = null; instSharesByPaper = null; });
 
 const MAX_ENTITIES = 1;
 const ENTITY_ID = /^[A-Za-z0-9_]+$/;

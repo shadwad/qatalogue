@@ -95,47 +95,23 @@ export function drawNetworkCanvas({
       ctx.lineWidth = 0.5 / t.k;
       ctx.stroke(mapPaths.graticule);
     }
-    const highlight = mapPaths.selectedLand;
-    if (highlight) {
-      ctx.globalAlpha = dark ? 0.04 : 0.035;
-      ctx.fillStyle = colours.ink;
-      ctx.fill(mapPaths.land);
-      ctx.globalAlpha = dark ? 0.1 : 0.08;
-      ctx.strokeStyle = colours.ink;
-      ctx.lineWidth = 0.5 / t.k;
-      ctx.stroke(mapPaths.land);
-      ctx.globalAlpha = 1;
-      ctx.fillStyle = colours.surface;
-      ctx.fill(highlight);
-      ctx.globalAlpha = dark ? 0.16 : 0.12;
-      ctx.fillStyle = colours.primary;
-      ctx.fill(highlight);
-      ctx.save();
-      ctx.clip(highlight);
-      ctx.globalAlpha = 0.55;
-      ctx.strokeStyle = colours.primary;
-      ctx.lineWidth = 0.6 / t.k;
-      ctx.stroke(mapPaths.land);
-      ctx.restore();
-    } else {
-      ctx.globalAlpha = 1;
-      ctx.fillStyle = colours.surface;
-      ctx.shadowColor = dark ? 'rgba(0, 0, 0, 0.45)' : 'rgba(29, 23, 32, 0.12)';
-      ctx.shadowBlur = 6 * dpr;
-      ctx.shadowOffsetX = 0;
-      ctx.shadowOffsetY = 1.5 * dpr;
-      ctx.fill(mapPaths.land);
-      ctx.shadowColor = 'transparent';
-      ctx.shadowBlur = 0;
-      ctx.shadowOffsetY = 0;
-      ctx.globalAlpha = dark ? 0.09 : 0.07;
-      ctx.fillStyle = colours.ink;
-      ctx.fill(mapPaths.land);
-      ctx.globalAlpha = dark ? 0.28 : 0.22;
-      ctx.strokeStyle = colours.ink;
-      ctx.lineWidth = 0.6 / t.k;
-      ctx.stroke(mapPaths.land);
-    }
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = colours.surface;
+    ctx.shadowColor = dark ? 'rgba(0, 0, 0, 0.45)' : 'rgba(29, 23, 32, 0.12)';
+    ctx.shadowBlur = 6 * dpr;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 1.5 * dpr;
+    ctx.fill(mapPaths.land);
+    ctx.shadowColor = 'transparent';
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
+    ctx.globalAlpha = dark ? 0.09 : 0.07;
+    ctx.fillStyle = colours.ink;
+    ctx.fill(mapPaths.land);
+    ctx.globalAlpha = dark ? 0.28 : 0.22;
+    ctx.strokeStyle = colours.ink;
+    ctx.lineWidth = 0.6 / t.k;
+    ctx.stroke(mapPaths.land);
     if (mapPaths.sphere) {
       ctx.globalAlpha = dark ? 0.22 : 0.18;
       ctx.lineWidth = 0.8 / t.k;

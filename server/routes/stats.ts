@@ -2,7 +2,13 @@ import express from 'express';
 import { BIN_WIDTHS, CHART_FIELDS, EVIDENCE_PAGE_SIZE, isField, splitFields, type EvidencePage, type Field } from '../../shared/chart';
 import { summarizeChart } from '../services/chartSummary';
 import { LRUCache } from 'lru-cache';
-import { encodeJsonResponse, sendEncodedJson, type CachedResponse } from '../services/cache';
+import {
+  canonicalCacheKey,
+  encodeJsonResponseAsync,
+  sendEncodedJsonAsync,
+  type CachedResponse,
+} from '../services/cache';
+import { matchingPaperIds, yearCountsForFilter } from '../services/bitsetIndex';
 import { getDb, onDatabaseChange } from '../services/db';
 import { readPaperFilters, paperFilterWhere } from '../services/paperFilters';
 import { InputError, queryNumber, sendError } from '../services/utils';
@@ -18,14 +24,17 @@ type EvidenceInstitutionRow = NonNullable<EvidencePage['institutions']>[number];
 
 const router = express.Router();
 const db = getDb();
-const cache = new LRUCache<string, CachedResponse>({ max: 300, ttl: 15 * 60 * 1000 });
+const cache = new LRUCache<string, CachedResponse>({
+  max: 300,
+  maxSize: 32 * 1024 * 1024,
+  sizeCalculation: v => v.body.byteLength + 128,
+  ttl: 15 * 60 * 1000,
+});
 onDatabaseChange(() => cache.clear());
 
 // All chart forms consume the same aggregates. Changing marks or measures can reuse the response.
 router.get('/chart', async (req, res) => {
   try {
-    const cached = cache.get(req.originalUrl);
-    if (cached) return sendEncodedJson(req, res, cached, 'no-cache');
     const row = req.query.row;
     const split = req.query.split ?? '';
     const bin = queryNumber(req.query.bin, 'bin', 1, 10) ?? 1;
@@ -34,8 +43,24 @@ router.get('/chart', async (req, res) => {
     if (!BIN_WIDTHS.some(value => value === bin)) throw new InputError('Invalid bin width');
 
     const filters = await readPaperFilters(req.query as Record<string, unknown>);
-    const { where, params } = paperFilterWhere(filters);
-    const ids = db.prepare(`SELECT f.paper_id FROM paper_facts f ${where}`).pluck().all(...params) as string[];
+    const reference = req.query.reference === '1';
+    const key = canonicalCacheKey('stats:chart', {
+      row,
+      split,
+      bin,
+      reference,
+      startYear: filters.startYear ?? null,
+      endYear: filters.endYear ?? null,
+      topics: [...filters.topics].sort(),
+      platforms: [...filters.platforms].sort(),
+      venues: [...filters.venues].sort(),
+      locations: [...filters.locations].sort(),
+      paperSet: filters.paperSet,
+    });
+    const cached = cache.get(key);
+    if (cached) return await sendEncodedJsonAsync(req, res, cached, 'no-cache');
+
+    const ids = matchingPaperIds(filters);
     const sizes = getTeamSizeByPaper();
     const affiliations = getAffiliationsByPaper();
     const dimensions = new Map<Field, Map<string, string[]>>();
@@ -56,14 +81,12 @@ router.get('/chart', async (req, res) => {
         return dimensions.get(field)?.get(id) ?? [];
       },
     });
-    if (req.query.reference === '1' && row === 'year' && (split === 'topic' || split === 'subtopic') && filters.topics.length) {
-      const baseline = paperFilterWhere(filters, 'topics');
-      const totals = db.prepare(`SELECT f.year, COUNT(*) AS n FROM paper_facts f ${baseline.where} AND f.year IS NOT NULL GROUP BY f.year`).all(...baseline.params) as { year: number; n: number }[];
-      data.rowTotals = Object.fromEntries(totals.map(r => [r.year, r.n]));
+    if (reference && row === 'year' && (split === 'topic' || split === 'subtopic') && filters.topics.length) {
+      data.rowTotals = yearCountsForFilter(filters, 'topics');
     }
-    const encoded = encodeJsonResponse(data);
-    cache.set(req.originalUrl, encoded);
-    return sendEncodedJson(req, res, encoded, 'no-cache');
+    const encoded = await encodeJsonResponseAsync(data);
+    cache.set(key, encoded);
+    return await sendEncodedJsonAsync(req, res, encoded, 'no-cache');
   } catch (error) {
     sendError(res, error);
   }
@@ -103,13 +126,19 @@ router.get('/evidence', async (req, res) => {
         predicates.push(id => categories.get(id)?.includes(value) === true);
       }
     }
-    const { where, params } = paperFilterWhere(await readPaperFilters(req.query as Record<string, unknown>));
+    const filters = await readPaperFilters(req.query as Record<string, unknown>);
     const entities = readEntities(req.query.entity);
     if (entities.length > 1) throw new InputError('Choose one research profile');
     const entity = entities[0];
-    const extra = entity ? papersOfEntity(entity.kind) : '';
-    if (entity) params.push(entity.id);
-    const candidates = db.prepare(`SELECT f.paper_id FROM paper_facts f ${where} ${extra}`).pluck().all(...params) as string[];
+    let candidates: string[];
+    if (!entity) {
+      candidates = matchingPaperIds(filters);
+    } else {
+      const { where, params } = paperFilterWhere(filters);
+      const extra = papersOfEntity(entity.kind);
+      params.push(entity.id);
+      candidates = db.prepare(`SELECT f.paper_id FROM paper_facts f ${where} ${extra}`).pluck().all(...params) as string[];
+    }
     const ids = candidates.filter(id => predicates.every(matches => matches(id)));
     res.set('Cache-Control', 'no-cache');
     if (ids.length === 0) return res.json(view === 'papers' ? { total: 0, papers: [] } : { total: 0, institutions: [] });

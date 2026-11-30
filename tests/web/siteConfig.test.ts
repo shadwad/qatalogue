@@ -7,6 +7,7 @@ import { PROJECT, suggestedCredit } from '../../src/config/projectCredit';
 import { parseSiteConfig } from '../../src/config/siteConfig';
 import type { SiteModalEntry } from '../../src/config/siteExtras';
 import { aoeTimestamp, SiteCredit, SyncStatus } from '../../src/components/Explorer/SiteFooter';
+import { partitionCorpusScope } from '../../src/components/Modals/MethodologyModal';
 
 test('empty config omits operator, contact, and issues URL', () => {
   const site = parseSiteConfig(undefined);
@@ -120,4 +121,23 @@ test('aoeTimestamp shifts UTC-12 and SyncStatus falls back cleanly on malformed 
   assert.match(renderToStaticMarkup(createElement(SyncStatus, { generatedAt: '2026-06-15T14:30:00Z' })), /2026-06-15 02:30/);
   assert.match(renderToStaticMarkup(createElement(SyncStatus, { generatedAt: 'invalid' })), /Awaiting Sync/);
   assert.match(renderToStaticMarkup(createElement(SyncStatus, { generatedAt: null })), /Awaiting Sync/);
+});
+
+test('partitionCorpusScope separates dedicated QIST vs broad-scope venues and any vs primary OpenAlex topics', () => {
+  const result = partitionCorpusScope({
+    venues: [
+      { openalex_id: 'S1', name: 'PRX Quantum', requires_topic_filter: false },
+      { openalex_id: 'S2', name: 'Nature', requires_topic_filter: true },
+      { openalex_id: 'S3', name: 'Physical Review B', requires_topic_filter: true },
+    ],
+    corpus_topics: [
+      { openalex_id: 'T10020', name: 'Quantum Information and Cryptography', match: 'any' },
+      { openalex_id: 'T10682', name: 'Quantum Computing Algorithms and Architecture' },
+      { openalex_id: 'T11804', name: 'Quantum Many-Body Systems', match: 'primary' },
+    ],
+  });
+  assert.deepEqual(result.dedicatedVenues.map(v => v.name), ['PRX Quantum']);
+  assert.deepEqual(result.broadVenues.map(v => v.name), ['Nature', 'Physical Review B']);
+  assert.deepEqual(result.coreTopics.map(t => t.openalex_id), ['T10020', 'T10682']);
+  assert.deepEqual(result.adjacentTopics.map(t => t.openalex_id), ['T11804']);
 });

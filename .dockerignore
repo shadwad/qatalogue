@@ -1,6 +1,8 @@
 # Allowlist only what Dockerfile needs so data/, logs/, .env, node_modules/ and .venv/ never enter the build context.
 *
 !Dockerfile
+!LICENSE
+!LICENSE-DATA.md
 !package.json
 !package-lock.json
 !.npmrc
@@ -15,6 +17,8 @@
 !server
 !server/**
 !public/*.png
+!public/LICENSE-FONTS.txt
+!public/LICENSE-DATASETS.txt
 !public/favicon.ico
 !public/qatalogue.svg
 !public/config/search_acronyms.json

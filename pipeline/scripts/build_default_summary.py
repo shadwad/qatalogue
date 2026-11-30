@@ -10,7 +10,7 @@ import os
 from pipeline.core.locations import load_location_mapping
 from pipeline.core.publish import DEFAULT_INSTITUTIONS, DEFAULT_RESEARCHERS, PUBLIC_DIR
 from pipeline.core.logger import setup_pipeline_logger
-from pipeline.db.connection import SERVE_TMP_PATH, open_build
+from pipeline.db.connection import open_build, serve_tmp_path
 
 logger = setup_pipeline_logger("build_default", "build_default.log")
 
@@ -18,7 +18,7 @@ logger = setup_pipeline_logger("build_default", "build_default.log")
 def write_asset(name: str, rows: list[dict]) -> None:
     """Written as <name>.tmp; finalize_build.py moves it into place together with serve.db, after the check."""
     path = os.path.join(PUBLIC_DIR, name + ".tmp")
-    ts_ms = os.stat(SERVE_TMP_PATH).st_mtime_ns // 1_000_000
+    ts_ms = os.stat(serve_tmp_path()).st_mtime_ns // 1_000_000
     db_mtime = datetime.datetime.fromtimestamp(ts_ms / 1000, tz=datetime.timezone.utc)
     generated_at = db_mtime.isoformat(timespec="milliseconds").replace("+00:00", "Z")
     with gzip.GzipFile(path, mode="wb", mtime=0) as gz:
@@ -37,6 +37,7 @@ def main() -> None:
                  MAX(i.location_code) AS location_code,
                  MAX(i.ror) AS ror, MAX(i.openalex_id) AS openalex_id,
                  SUM(s.total_fractional_score) AS total_fractional_score,
+                 SUM(s.named_total_fractional_score) AS named_total_fractional_score,
                  SUM(s.paper_count) AS paper_count,
                  (SELECT COUNT(DISTINCT c.author_id) FROM performance_summary_contributors c
                   WHERE c.entity_type = 'institution' AND c.entity_id = s.entity_id) AS core_faculty_count
@@ -62,15 +63,17 @@ def main() -> None:
           HAVING MAX(a.name) IS NOT NULL AND TRIM(MAX(a.name)) <> ''
           ORDER BY ROUND(SUM(s.total_fractional_score), 9) DESC, s.entity_id
         """).fetchall()
-    institution_rows = [
-        dict(zip(
+    institution_rows = []
+    for row in institutions:
+        item = dict(zip(
             ("institution_id", "institution_name", "location_code",
              "ror", "openalex_id",
-             "total_fractional_score", "paper_count", "core_faculty_count"),
+             "total_fractional_score", "named_total_fractional_score", "paper_count", "core_faculty_count"),
             row,
         ))
-        for row in institutions
-    ]
+        fac = item["core_faculty_count"] or 0
+        item["average_score"] = (item["named_total_fractional_score"] / fac) if fac > 0 else 0.0
+        institution_rows.append(item)
     researcher_rows = [
         dict(zip(
             ("author_id", "author_name", "orcid", "openalex_id", "total_fractional_score",

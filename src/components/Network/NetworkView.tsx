@@ -154,7 +154,6 @@ export const NetworkView: React.FC<NetworkViewProps> = ({
     spherePathRef,
     graticulePathRef,
     landPathRef,
-    selectedLandPathRef,
   } = useNetworkMap({
     isMap,
     ids,
@@ -261,7 +260,6 @@ export const NetworkView: React.FC<NetworkViewProps> = ({
         sphere: spherePathRef.current,
         graticule: graticulePathRef.current,
         land: landPathRef.current,
-        selectedLand: selectedLandPathRef.current,
       },
       mapFitK: mapFitKRef.current,
       hoveredId: hoveredRef.current,
@@ -285,7 +283,6 @@ export const NetworkView: React.FC<NetworkViewProps> = ({
     spherePathRef,
     graticulePathRef,
     landPathRef,
-    selectedLandPathRef,
   ]);
 
   useEffect(() => { drawRef.current = draw; draw(); }, [draw]);

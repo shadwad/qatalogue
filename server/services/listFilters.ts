@@ -3,8 +3,11 @@
  * filters (years, topics, platforms, venues, locations, topic search; paperFilters.ts), paging, the metric, the name
  * search and the thresholds. A bad value is an InputError (HTTP 400), found before the topic search runs its model.
  */
+import { canonicalCacheKey } from './cache';
 import { InputError, queryNumber, queryText, queryThreshold, validMetricModes } from './utils';
 import { PaperFilters, readPaperFilters } from './paperFilters';
+
+export const MAX_LIST_LIMIT = 50_000;
 
 /** none and adj_frac_count both mean Adjusted Fractional. */
 export type MetricMode = 'none' | 'adj_frac_count' | 'frac_count' | 'total_count';
@@ -20,13 +23,33 @@ export interface ListFilters extends PaperFilters {
   averageThreshold?: number;
 }
 
+export function canonicalListFilterKey(prefix: string, f: ListFilters, extra?: Record<string, unknown>): string {
+  return canonicalCacheKey(prefix, {
+    startYear: f.startYear ?? null,
+    endYear: f.endYear ?? null,
+    topics: [...f.topics].sort(),
+    platforms: [...f.platforms].sort(),
+    venues: [...f.venues].sort(),
+    locations: [...f.locations].sort(),
+    paperSet: f.paperSet,
+    limit: f.limit ?? null,
+    offset: f.offset,
+    metricMode: f.metricMode,
+    search: f.search?.trim().toLowerCase().replace(/\s+/g, ' ') ?? null,
+    individualThreshold: f.individualThreshold ?? null,
+    institutionalThreshold: f.institutionalThreshold ?? null,
+    averageThreshold: f.averageThreshold ?? null,
+    ...(extra ?? {}),
+  });
+}
+
 export async function readListFilters(query: Record<string, unknown>): Promise<ListFilters> {
   const metric = query.metric_mode;
   if (metric !== undefined && (typeof metric !== 'string' || !validMetricModes.has(metric))) {
     throw new InputError('Invalid metric_mode');
   }
   const own = {
-    limit: queryNumber(query.limit, 'limit', 1, 1_000_000),
+    limit: queryNumber(query.limit, 'limit', 1, MAX_LIST_LIMIT),
     offset: queryNumber(query.offset, 'offset', 0, 1_000_000_000) ?? 0,
     metricMode: (metric as MetricMode | undefined) ?? 'none',
     search: queryText(query.search, 'search', 300),

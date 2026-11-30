@@ -15,13 +15,16 @@ for name, value in {
     "STAGING_DB_PATH": SCRATCH / "staging.db",
     "SERVE_DB_PATH": SCRATCH / "serve.db",
     "CACHE_DB_PATH": SCRATCH / "api_cache.db",
+    "REFERENCE_DB_PATH": SCRATCH / "reference.db",
     "MERGE_AUDIT_PATH": SCRATCH / "merge_audit",
     "PIPELINE_LOG_DIR": SCRATCH / "logs",
     "PUBLIC_DIR": SCRATCH / "public",
     "SUPPRESSIONS_PATH": SCRATCH / "suppressions.json",  # none here, whatever the project has
+    "INSTITUTION_ALIASES_PATH": SCRATCH / "institution_aliases.json",  # none unless a test provides one
     "PIPELINE_CONSOLE_LEVEL": "WARNING",
 }.items():
     os.environ[name] = str(value)
+os.environ.setdefault("POLITE_POOL_EMAIL", "tests@example.org")  # a reserved domain; never a real contact address
 sys.path.insert(0, str(ROOT))
 
 # The location mapping is generated from the data (`make locations`), so tests bring their own: the few codes they use.
@@ -55,3 +58,14 @@ def fresh_staging():
         (SCRATCH / f"staging.db{suffix}").unlink(missing_ok=True)
     from pipeline.db.connection import init_db
     init_db()
+
+
+def fresh_cache():
+    """An empty API cache (api_cache.db) and empty offline reference data (reference.db), with their tables."""
+    from pipeline.db import connection
+    connection.close_all_cache_connections()
+    for name in ("api_cache.db", "reference.db"):
+        for suffix in ("", "-wal", "-shm"):
+            (SCRATCH / f"{name}{suffix}").unlink(missing_ok=True)
+    connection.init_cache_db()
+    connection.init_reference_db()
