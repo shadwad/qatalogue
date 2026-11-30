@@ -1,4 +1,5 @@
 import React, { lazy, Suspense, useState } from 'react';
+import { ExternalLink } from 'lucide-react';
 import { CONTROL_FOCUS } from '../ui/Controls';
 import { mailto } from '../../config/correctionLink';
 import { SITE_CONFIG, type SiteConfig } from '../../config/siteConfig';
@@ -66,7 +67,19 @@ export function SiteCredit({
     config.contactEmail && !hasContactModal && (
       <a key="contact" href={mailto('Qatalogue', '', config.contactEmail)} className={FOOTER_LINK}>Contact</a>
     ),
-    config.sourceUrl && <a key="github" href={config.sourceUrl} target="_blank" rel="noopener noreferrer" className={FOOTER_LINK}>GitHub</a>,
+    config.sourceUrl && (
+      <a
+        key="github"
+        href={config.sourceUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+        className={`${FOOTER_LINK} inline-flex items-center gap-1`}
+      >
+        GitHub
+        <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
+        <span className="sr-only">(opens in a new tab)</span>
+      </a>
+    ),
     <span key="license">{button('license', 'License')}</span>,
     ...afterLicense.map(m => <span key={m.id}>{button(m.id, m.label)}</span>),
   ].filter(Boolean);

@@ -84,7 +84,7 @@ arxiv-dump:
 
 import:
 	@echo "Fetching OpenAlex data..."
-	$(RUN_PY) $(SCRIPTS)/import.py
+	$(RUN_PY) $(SCRIPTS)/import.py $(ARGS)
 
 enrich:
 	@echo "Enriching papers..."

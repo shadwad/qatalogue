@@ -34,6 +34,7 @@ class Archive(unittest.TestCase):
             write(self.root, rel, f"built {rel}")
         # served settings the next build rewrites, reports, hand-made inputs
         for rel in ("public/config/venues.json", "public/config/corpus.json", "public/config/taxonomy.json",
+                    "public/config/location_mapping.json",
                     "data/topics/embedding_geometry.json", "data/topics/assignment_report.md",
                     "data/taxonomy.json", "data/institution_aliases.json", "data/topics/answer_key.json",
                     "data/article_overrides.json", "pipeline/config/scope.json", "pipeline/config/embedding.json"):
@@ -43,7 +44,6 @@ class Archive(unittest.TestCase):
         write(self.root, "data/models/Xenova/model.onnx", "weights")
         write(self.root, "data/reference.db", "reference data")
         write(self.root, "data/topics/discovery.json", "clusters")
-        write(self.root, "public/config/location_mapping.json", "locations")
 
     def run_main(self, *args, stdin_tty=False, answer="yes"):
         out, err = io.StringIO(), io.StringIO()
@@ -61,13 +61,13 @@ class Archive(unittest.TestCase):
             self.assertFalse((self.root / rel).exists(), f"{rel} should have left the project")
             self.assertEqual((self.dest / rel).read_text(), f"built {rel}")
         for rel in ("public/config/venues.json", "public/config/corpus.json", "public/config/taxonomy.json",
+                    "public/config/location_mapping.json",
                     "data/topics/embedding_geometry.json", "data/topics/assignment_report.md",
                     "data/taxonomy.json", "data/institution_aliases.json", "data/topics/answer_key.json",
                     "data/article_overrides.json", "pipeline/config/scope.json", "pipeline/config/embedding.json"):
             self.assertEqual((self.root / rel).read_text(), f"keep {rel}", f"{rel} must stay in the project")
             self.assertEqual((self.dest / rel).read_text(), f"keep {rel}", f"{rel} must also be archived")
-        for rel in (".env", "data/models/Xenova/model.onnx", "data/reference.db", "data/topics/discovery.json",
-                    "public/config/location_mapping.json"):
+        for rel in (".env", "data/models/Xenova/model.onnx", "data/reference.db", "data/topics/discovery.json"):
             self.assertTrue((self.root / rel).exists(), f"{rel} must be left alone")
             self.assertFalse((self.dest / rel).exists(), f"{rel} is not built data and is not archived")
         self.assertIn("The project now holds no built data", out)
@@ -77,7 +77,7 @@ class Archive(unittest.TestCase):
         lines = (self.dest / "MANIFEST.txt").read_text().splitlines()
         rows = [l.split() for l in lines if l.startswith(("moved", "copied"))]
         self.assertEqual(sum(r[0] == "moved" for r in rows), 11)
-        self.assertEqual(sum(r[0] == "copied" for r in rows), 11)
+        self.assertEqual(sum(r[0] == "copied" for r in rows), 12)
         for action, _size, digest, rel in rows:
             self.assertEqual(archive_data.sha256(self.dest / rel), digest, rel)
 

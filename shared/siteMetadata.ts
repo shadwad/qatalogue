@@ -1,0 +1,245 @@
+/** Builders for robots.txt, sitemap.xml, llms.txt, and schema.org JSON-LD. */
+
+export interface CorpusVenueInfo {
+  name: string;
+  requires_topic_filter?: boolean;
+}
+
+export interface SiteMetadataInput {
+  siteUrl?: string;
+  version: string;
+  yearStart?: number;
+  yearEnd?: number;
+  venues: readonly CorpusVenueInfo[];
+  hasSocialPreview?: boolean;
+  repositoryUrl?: string;
+  creatorName?: string;
+  creatorUrl?: string;
+}
+
+const DEFAULT_CREATOR_NAME = 'Shadnan Azwad Khan';
+const DEFAULT_CREATOR_URL = 'https://orcid.org/0000-0003-2769-6856';
+const DEFAULT_REPOSITORY_URL = 'https://github.com/shadwad/qatalogue';
+
+/** Trim whitespace and trailing slashes from a configured site URL. */
+export function normalizeSiteUrl(raw: string): string {
+  return (raw || '').trim().replace(/\/+$/, '');
+}
+
+/** Format an inclusive year range string (e.g. "2017–2026" or "2024"), or "" when unset. */
+export function formatYearRange(yearStart?: number, yearEnd?: number): string {
+  if (
+    typeof yearStart !== 'number'
+    || typeof yearEnd !== 'number'
+    || !Number.isInteger(yearStart)
+    || !Number.isInteger(yearEnd)
+    || yearStart > yearEnd
+  ) {
+    return '';
+  }
+  return yearStart === yearEnd ? String(yearStart) : `${yearStart}–${yearEnd}`;
+}
+
+function xmlEscape(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+function validYears(yearStart?: number, yearEnd?: number): yearStart is number {
+  return (
+    typeof yearStart === 'number'
+    && typeof yearEnd === 'number'
+    && Number.isInteger(yearStart)
+    && Number.isInteger(yearEnd)
+    && yearStart <= yearEnd
+  );
+}
+
+/** Build robots.txt allowing SPA rendering assets while blocking heavy API/detail endpoints. */
+export function buildRobotsTxt(siteUrl: string): string {
+  const url = normalizeSiteUrl(siteUrl);
+  const lines = [
+    'User-agent: *',
+    'Allow: /',
+    'Disallow: /api/search/',
+    'Disallow: /api/network',
+    'Disallow: /api/stats/',
+    'Disallow: /api/papers',
+    'Disallow: /api/faculty',
+    'Disallow: /api/institutions',
+  ];
+  if (url) {
+    lines.push('', `Sitemap: ${url}/sitemap.xml`);
+  }
+  return `${lines.join('\n')}\n`;
+}
+
+/** Build a single-URL sitemap.xml for the canonical root when `siteUrl` is configured. */
+export function buildSitemapXml(siteUrl: string): string | null {
+  const url = normalizeSiteUrl(siteUrl);
+  if (!url) return null;
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+    '  <url>',
+    `    <loc>${xmlEscape(`${url}/`)}</loc>`,
+    '  </url>',
+    '</urlset>',
+    '',
+  ].join('\n');
+}
+
+/** Build a concise plain-Markdown llms.txt summary synchronized with corpus scope and version. */
+export function buildLlmsTxt(input: SiteMetadataInput): string {
+  const url = normalizeSiteUrl(input.siteUrl ?? '');
+  const repoUrl = normalizeSiteUrl(input.repositoryUrl ?? '') || DEFAULT_REPOSITORY_URL;
+  const creatorName = (input.creatorName ?? '').trim() || DEFAULT_CREATOR_NAME;
+  const creatorUrl = (input.creatorUrl ?? '').trim() || DEFAULT_CREATOR_URL;
+  const yearRange = formatYearRange(input.yearStart, input.yearEnd);
+
+  const dedicated = input.venues.filter(v => v.requires_topic_filter === false).map(v => v.name);
+  const broad = input.venues.filter(v => v.requires_topic_filter !== false).map(v => v.name);
+
+  const lines: string[] = [
+    '# Qatalogue',
+    '',
+    '> An open bibliometric explorer for Quantum Information Science and Technology (QIST).',
+    '',
+  ];
+  if (url) {
+    lines.push(`- Website: ${url}/`);
+  }
+  lines.push(`- Source repository: ${repoUrl}`);
+  lines.push(`- Version: ${input.version}`);
+  lines.push(
+    '',
+    '## Overview',
+    '',
+    'Qatalogue indexes primary QIST research publications to support transparent discovery across institutions, researchers, collaboration networks, statistical trends, and papers.',
+    '',
+    '- **Lists:** Institutions and researchers ranked and filtered by topic, subtopic, hardware platform, venue, year, region, and location, with expandable publication evidence.',
+    '- **Attribution models:** Adjusted Fractional, Fractional, Total, and None (alphabetical).',
+    '- **Collaboration networks:** Force-directed and world-map co-authorship and institutional graphs with PNG export.',
+    '- **Statistical charts:** Cross-tabulations, time trends, histograms, scatter plots, and heat grids with evidence tables and CSV/PNG export.',
+    '- **Paper search:** Hybrid SQLite FTS5 lexical matching and `Xenova/bge-small-en-v1.5` semantic similarity search.',
+    '',
+    '## Corpus Scope',
+    '',
+  );
+
+  if (yearRange) {
+    lines.push(`- **Publication years:** ${yearRange}`);
+  }
+  lines.push(`- **Venues:** ${input.venues.length} journals and conference proceedings`);
+  if (dedicated.length > 0) {
+    lines.push(`- **Dedicated QIST venues (${dedicated.length}, all research articles included):** ${dedicated.join(', ')}`);
+  }
+  if (broad.length > 0) {
+    lines.push(`- **Broad-scope venues (${broad.length}, filtered via uniform OpenAlex QIST recall and a calibrated paper-level QIST relevance gate):** ${broad.join(', ')}`);
+  }
+
+  lines.push(
+    '',
+    '## Data Sources & Methodology',
+    '',
+    '- **Primary sources:** OpenAlex, ROR, arXiv, Crossref (including Retraction Watch), ORCID, INSPIRE-HEP, DataCite, and open-access CC-BY/CC0 APS records.',
+    '- **Build pipeline:** Excludes non-research items (reviews, news, errata, retractions), deduplicates records by DOI, verified arXiv ID, and metadata similarity, applies the broad-scope QIST relevance gate, assigns curated topics and hardware platforms, and disambiguates authors and institutions.',
+    '- **Abstract handling:** Abstracts are indexed strictly at build time for topic assignment and contentless full-text search; abstracts are never redistributed.',
+    '',
+    '## License & Citation',
+    '',
+    `- **Creator:** ${creatorName} (${creatorUrl})`,
+    '- **Code license:** MIT License',
+    '- **Derived data & site content license:** CC BY 4.0 (source records retain their own upstream terms)',
+    `- **Citation:** See \`CITATION.cff\` in ${repoUrl}`,
+    '',
+  );
+
+  return lines.join('\n');
+}
+
+/** Build schema.org WebApplication and Dataset JSON-LD graph. */
+export function buildJsonLd(input: SiteMetadataInput): Record<string, unknown> {
+  const url = normalizeSiteUrl(input.siteUrl ?? '');
+  const repoUrl = normalizeSiteUrl(input.repositoryUrl ?? '') || DEFAULT_REPOSITORY_URL;
+  const creatorName = (input.creatorName ?? '').trim() || DEFAULT_CREATOR_NAME;
+  const creatorUrl = (input.creatorUrl ?? '').trim() || DEFAULT_CREATOR_URL;
+  const yearRange = formatYearRange(input.yearStart, input.yearEnd);
+
+  const creator: Record<string, unknown> = {
+    '@type': 'Person',
+    name: creatorName,
+  };
+  if (creatorUrl) {
+    creator.sameAs = creatorUrl;
+  }
+
+  const venuePart = input.venues.length > 0 ? ` across ${input.venues.length} venues` : '';
+  const yearPart = yearRange ? ` (${yearRange})` : '';
+
+  const webApp: Record<string, unknown> = {
+    '@type': 'WebApplication',
+    name: 'Qatalogue',
+    description: `An open bibliometric explorer for Quantum Information Science and Technology${venuePart}${yearPart}.`,
+    applicationCategory: 'ReferenceApplication',
+    operatingSystem: 'Web',
+    isAccessibleForFree: true,
+    softwareVersion: input.version,
+    license: 'https://opensource.org/license/mit',
+    codeRepository: repoUrl,
+    creator,
+    featureList: [
+      'Institution and researcher rankings with expandable publication evidence',
+      'Four attribution models: Adjusted Fractional, Fractional, Total, and None',
+      'Interactive force-directed and world-map collaboration networks',
+      'Statistical charts with evidence tables and CSV/PNG export',
+      'Hybrid lexical and semantic QIST paper search',
+    ],
+  };
+
+  if (url) {
+    webApp.url = `${url}/`;
+    if (input.hasSocialPreview) {
+      webApp.image = `${url}/social-preview.png`;
+    }
+  }
+
+  const dataset: Record<string, unknown> = {
+    '@type': 'Dataset',
+    name: 'Qatalogue QIST Bibliometric Dataset',
+    description: `Curated bibliometric summaries, topic classifications, collaboration graphs, and search indexes for Quantum Information Science and Technology${venuePart}${yearPart}.`,
+    isAccessibleForFree: true,
+    license: 'https://creativecommons.org/licenses/by/4.0/',
+    creator,
+    keywords: [
+      'Quantum Information Science and Technology',
+      'QIST',
+      'Quantum Computing',
+      'Bibliometrics',
+      'Scientometrics',
+      'OpenAlex',
+    ],
+    sameAs: repoUrl,
+  };
+
+  if (validYears(input.yearStart, input.yearEnd)) {
+    dataset.temporalCoverage = `${input.yearStart}/${input.yearEnd}`;
+  }
+  if (url) {
+    dataset.url = `${url}/`;
+  }
+
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [webApp, dataset],
+  };
+}
+
+/** Serialize a JSON-LD object safely for inline HTML script tags. */
+export function serializeJsonLd(doc: Record<string, unknown>): string {
+  return JSON.stringify(doc).replace(/</g, '\\u003c');
+}
