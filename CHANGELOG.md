@@ -2,10 +2,16 @@
 
 All notable changes to Qatalogue are documented in this file.
 
-## [Unreleased]
+## [0.2.2] - 2026-11-30
+
+### Changed
+- **Default attribution model (`Total`):** Switched the default attribution model for both institutions and researchers from `Adjusted Fractional` / `Fractional` to `Total` (`total_count`) across URL state, pre-built default summaries (`build_default_summary.py`, `check_build.py`), server defaults (`listFilters.ts`, `entryLists.ts`, `utils.ts`, `papers.ts`), and startup warmup (`server.ts`).
+- **Attribution controls & focus switching:** Reordered the attribution menu, tooltips, and documentation to list *Total*, *Fractional*, *Adjusted Fractional*, and *None*; switching between Institutions and Researchers now preserves compatible models (*Total*, *Fractional*, *None*) and maps *Adjusted Fractional* to *Fractional* for researchers.
+- **Formatting & default-summary safeguards:** Formatted `Total` scores in rows, papers, and network details as whole numbers, omitted the duplicate `Papers` row in `NetworkInspector` under `Total`, matched threshold slider decimal precision to each step, tagged `default-*.json.gz` with `metadata.metric_mode` so mismatched static summaries fall back cleanly to the API, and added `--live` (`make default ARGS=--live`) to rebuild default summaries directly from `data/serve.db`.
+- **Dependencies & CI:** Updated `d3-polygon` (`3.0.2`), `tsx` (`4.23.15`), and GitHub Actions workflow steps (`checkout`, `setup-python`, `setup-node` v7).
 
 ### Fixed
-- **Unknown paths (`server/app.ts`, `server/services/notFoundPage.ts`):** The production server answers any path other than `/` and its static files with a 404 (a short page for browsers, plain text otherwise) instead of serving the explorer with a 200.
+- **Unknown paths (`server/app.ts`, `server/services/notFoundPage.ts`):** The production server answers any request to a path other than `/` and its static files with a 404 (a short HTML page for `GET`/`HEAD` browser requests, plain text otherwise, including non-`GET` methods, without repeating the requested path) instead of serving the explorer with a 200.
 
 ## [0.2.1] - 2026-11-30
 

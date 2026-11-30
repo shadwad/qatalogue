@@ -10,10 +10,13 @@ A2, "A. Smith", merged into A), Bob Jones (B), Carol Wu (C), and a placeholder a
   P4 2024  A at X, a review                                    not served
   P5 2015  A at X, before the scope's first year               not served
 """
+import datetime
 import gzip
 import json
 import os
+import shutil
 import sqlite3
+import tempfile
 import unittest
 
 import polars as pl
@@ -70,9 +73,13 @@ def build():
     return sqlite3.connect(f"file:{SERVE_TMP_PATH}?mode=ro", uri=True)
 
 
-def default_list(name):
+def default_payload(name):
     with gzip.open(os.path.join(PUBLIC_DIR, name + ".tmp")) as handle:
-        return json.loads(handle.read())["entries"]
+        return json.loads(handle.read())
+
+
+def default_list(name):
+    return default_payload(name)["entries"]
 
 
 class Build(unittest.TestCase):
@@ -146,10 +153,14 @@ class Build(unittest.TestCase):
         idx_sql = dict(self.rows("SELECT name, sql FROM sqlite_master WHERE type = 'index'"))
         self.assertIn("idx_authors_placeholder", idx_sql)
         self.assertIn("WHERE is_placeholder = 1", idx_sql["idx_authors_placeholder"])
-        inst_by_id = {i["institution_id"]: i for i in default_list(DEFAULT_INSTITUTIONS)}
-        # I1 has total 1.25 (0.75 named + 0.5 placeholder P), so named_total_fractional_score must be 0.75.
-        self.assertAlmostEqual(inst_by_id["I1"]["total_fractional_score"], 1.25, places=9)
-        self.assertAlmostEqual(inst_by_id["I1"]["named_total_fractional_score"], 0.75, places=9)
+        inst_payload = default_payload(DEFAULT_INSTITUTIONS)
+        res_payload = default_payload(DEFAULT_RESEARCHERS)
+        self.assertEqual(inst_payload["metadata"]["metric_mode"], "total_count")
+        self.assertEqual(res_payload["metadata"]["metric_mode"], "total_count")
+        inst_by_id = {i["institution_id"]: i for i in inst_payload["entries"]}
+        # I1 has 3 total papers (2 named + 1 placeholder P), so named_total_fractional_score must be 2.
+        self.assertAlmostEqual(inst_by_id["I1"]["total_fractional_score"], 3, places=9)
+        self.assertAlmostEqual(inst_by_id["I1"]["named_total_fractional_score"], 2, places=9)
 
     def test_researcher_summaries_leave_placeholders_out(self):
         got = {(e, y): (round(t, 9), n) for e, y, t, n in self.rows(
@@ -198,7 +209,7 @@ class Build(unittest.TestCase):
                           ("B", "Institute X", "United States")])
         institutions = default_list(DEFAULT_INSTITUTIONS)
         self.assertEqual([(i["institution_id"], round(i["total_fractional_score"], 9)) for i in institutions],
-                         [("I1", 1.25), ("I4", 0.75), ("I2", 0.666666667)])
+                         [("I1", 3), ("I2", 2), ("I4", 2)])
 
     def test_two_builds_of_the_same_data_are_identical(self):
         first = list(self.db.iterdump())
@@ -207,6 +218,43 @@ class Build(unittest.TestCase):
             self.assertEqual(list(again.iterdump()), first)
         finally:
             again.close()
+
+    def test_live_mode_reads_serve_db_and_replaces_live_summaries(self):
+        from pipeline.core import publish
+        from pipeline.db import connection as db_conn
+        from pipeline.scripts import build_default_summary
+
+        orig_serve = db_conn.SERVE_DB_PATH
+        orig_public = publish.PUBLIC_DIR
+        with tempfile.TemporaryDirectory(prefix="qatalogue-live-default-") as tmp:
+            live_db = os.path.join(tmp, "serve.db")
+            live_public = os.path.join(tmp, "public")
+            os.makedirs(live_public, exist_ok=True)
+            shutil.copy2(SERVE_TMP_PATH, live_db)
+            for name in (DEFAULT_INSTITUTIONS, DEFAULT_RESEARCHERS):
+                with open(os.path.join(live_public, name), "wb") as handle:
+                    handle.write(b"stale")
+            ts_ms = os.stat(live_db).st_mtime_ns // 1_000_000
+            expected_ts = datetime.datetime.fromtimestamp(ts_ms / 1000, tz=datetime.timezone.utc).isoformat(
+                timespec="milliseconds"
+            ).replace("+00:00", "Z")
+            db_conn.SERVE_DB_PATH = live_db
+            publish.PUBLIC_DIR = live_public
+            try:
+                build_default_summary.main(["--live"])
+            finally:
+                db_conn.SERVE_DB_PATH = orig_serve
+                publish.PUBLIC_DIR = orig_public
+
+            for name in (DEFAULT_INSTITUTIONS, DEFAULT_RESEARCHERS):
+                asset = os.path.join(live_public, name)
+                self.assertTrue(os.path.exists(asset))
+                self.assertFalse(os.path.exists(asset + ".tmp"))
+                with gzip.open(asset, "rt", encoding="utf-8") as handle:
+                    payload = json.load(handle)
+                self.assertEqual(payload["metadata"]["generated_at"], expected_ts)
+                self.assertEqual(payload["metadata"]["metric_mode"], "total_count")
+                self.assertEqual(payload["entries"], default_list(name))
 
 
 class Rules(unittest.TestCase):

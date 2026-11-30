@@ -136,7 +136,7 @@ geo:
 
 default:
 	@echo "Generating default summaries..."
-	$(RUN_PY) $(SCRIPTS)/build_default_summary.py
+	$(RUN_PY) $(SCRIPTS)/build_default_summary.py $(ARGS)
 
 compact:
 	@echo "Compacting the build database..."

@@ -94,16 +94,16 @@ const r9 = round9;
 
 /** Each metric as a column of each table. */
 const SUMMARY_METRIC: Record<MetricMode, string> = {
-  none: 'total_fractional_score', adj_frac_count: 'total_fractional_score', frac_count: 'fractional_count', total_count: 'paper_count',
+  none: 'paper_count', adj_frac_count: 'total_fractional_score', frac_count: 'fractional_count', total_count: 'paper_count',
 };
 const NAMED_SUMMARY_METRIC: Record<MetricMode, string> = {
-  none: 'named_total_fractional_score', adj_frac_count: 'named_total_fractional_score', frac_count: 'named_fractional_count', total_count: 'named_paper_count',
+  none: 'named_paper_count', adj_frac_count: 'named_total_fractional_score', frac_count: 'named_fractional_count', total_count: 'named_paper_count',
 };
 const DIMENSION_METRIC: Record<MetricMode, string> = {
-  none: 'adjusted_fractional_count', adj_frac_count: 'adjusted_fractional_count', frac_count: 'fractional_count', total_count: 'paper_count',
+  none: 'paper_count', adj_frac_count: 'adjusted_fractional_count', frac_count: 'fractional_count', total_count: 'paper_count',
 };
 const NAMED_DIMENSION_METRIC: Record<MetricMode, string> = {
-  none: 'named_adjusted_fractional_count', adj_frac_count: 'named_adjusted_fractional_count', frac_count: 'named_fractional_count', total_count: 'named_paper_count',
+  none: 'named_paper_count', adj_frac_count: 'named_adjusted_fractional_count', frac_count: 'named_fractional_count', total_count: 'named_paper_count',
 };
 
 const distinctResearchersCache = new LRUCache<string, Map<string, number>>({ max: 128, ttl: 30 * 60 * 1000 });
@@ -281,13 +281,14 @@ function institutionFactFilters(f: ListFilters, shortTerms: readonly string[], p
 function namedFactMetricExpression(metricMode: MetricMode, alias: string): string {
   const isNamed = namedCondition(`${alias}.author_id`);
   switch (metricMode) {
-    case 'total_count':
-      return `COUNT(DISTINCT CASE WHEN ${isNamed} THEN ${alias}.paper_id END)`;
+    case 'adj_frac_count':
+      return `COALESCE(SUM(CASE WHEN ${isNamed} THEN ${alias}.adjusted_fractional_share ELSE 0.0 END), 0.0)`;
     case 'frac_count':
       return `COALESCE(SUM(CASE WHEN ${isNamed} THEN ${alias}.fractional_share ELSE 0.0 END), 0.0)`;
-    case 'adj_frac_count':
+    case 'total_count':
+    case 'none':
     default:
-      return `COALESCE(SUM(CASE WHEN ${isNamed} THEN ${alias}.adjusted_fractional_share ELSE 0.0 END), 0.0)`;
+      return `COUNT(DISTINCT CASE WHEN ${isNamed} THEN ${alias}.paper_id END)`;
   }
 }
 
@@ -297,8 +298,8 @@ function institutionsWithThresholds(f: ListFilters): InstitutionEntry[] {
   const { ftsQuery, shortTerms } = splitSearchTerms(f.search);
   const useFts = Boolean(ftsQuery);
   if (useFts && !hasFtsMatches(ftsQuery, 'institutions_fts')) return [];
-  const contribution = f.metricMode === 'total_count' ? 't_score' : f.metricMode === 'frac_count' ? 'f_score' : 'af_score';
-  const namedContribution = f.metricMode === 'total_count' ? 'named_t_score' : f.metricMode === 'frac_count' ? 'named_f_score' : 'named_af_score';
+  const contribution = f.metricMode === 'adj_frac_count' ? 'af_score' : f.metricMode === 'frac_count' ? 'f_score' : 't_score';
+  const namedContribution = f.metricMode === 'adj_frac_count' ? 'named_af_score' : f.metricMode === 'frac_count' ? 'named_f_score' : 'named_t_score';
   // Aggregates are spelled out wherever they are compared: a bare af_score would also name the column being summed.
   const total = { af_score: 'SUM(r.af_score)', f_score: 'SUM(r.f_score)', t_score: 'COUNT(DISTINCT r.paper_id)' }[contribution];
   const isNamed = namedCondition('r.author_id');
@@ -462,12 +463,14 @@ function researchersFromDimension(f: ListFilters): ResearcherEntry[] {
 }
 
 /** One row per researcher and paper, so a share counts once however many affiliations they list, and papers with no
- * affiliation still count. "None" orders by the same share as Fractional. */
+ * affiliation still count. "None" orders by paper count, matching Total. */
 function researchersFromFacts(f: ListFilters): ResearcherEntry[] {
   const { ftsQuery, shortTerms } = splitSearchTerms(f.search);
   const useFts = Boolean(ftsQuery);
   if (useFts && !hasFtsMatches(ftsQuery, 'authors_fts')) return [];
-  const score = f.metricMode === 'total_count' ? 'COUNT(*)' : 'SUM(apf.fractional_share)';
+  const score = f.metricMode === 'frac_count' || f.metricMode === 'adj_frac_count'
+    ? 'SUM(apf.fractional_share)'
+    : 'COUNT(*)';
   const params: unknown[] = [];
   const ftsCte = useFts
     ? 'WITH fts_hits(id, rank) AS (SELECT author_id, MIN(rank) FROM authors_fts WHERE authors_fts MATCH ? GROUP BY author_id) '

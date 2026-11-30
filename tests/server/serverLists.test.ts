@@ -49,15 +49,21 @@ test('every path that can answer a request gives the same entries', async () => 
 
   const institutionCases: { query: Record<string, string>; expect: InstitutionPath; also: InstitutionPath[]; ordered?: boolean }[] = [
     { query: {}, expect: 'summary', also: ['facts'] },
+    { query: { metric_mode: 'adj_frac_count' }, expect: 'summary', also: ['facts'] },
+    { query: { metric_mode: 'none' }, expect: 'summary', also: ['facts'] },
     { query: { start_year: String(years.hi), end_year: String(years.hi) }, expect: 'summary', also: ['facts'] },
     { query: { metric_mode: 'frac_count' }, expect: 'summary', also: ['facts'] },
     { query: { metric_mode: 'total_count' }, expect: 'summary', also: ['facts'] },
     { query: { location }, expect: 'summary', also: ['facts'] },
     { query: { venue }, expect: 'dimension', also: ['facts'] },
+    { query: { venue, metric_mode: 'adj_frac_count', start_year: String(years.hi) }, expect: 'dimension', also: ['facts'] },
     { query: { venue, metric_mode: 'frac_count', start_year: String(years.hi) }, expect: 'dimension', also: ['facts'] },
     { query: { topic }, expect: 'dimension', also: ['facts'] },
+    { query: { topic, metric_mode: 'none' }, expect: 'dimension', also: ['facts'] },
     { query: { institutional_threshold: String(institutionMedian) }, expect: 'summary', also: ['threshold'] },
+    { query: { metric_mode: 'adj_frac_count', institutional_threshold: String(institutionMedian) }, expect: 'summary', also: ['threshold'] },
     { query: { average_threshold: '0.05' }, expect: 'summary', also: ['threshold'] },
+    { query: { metric_mode: 'adj_frac_count', average_threshold: '0.05' }, expect: 'summary', also: ['threshold'] },
     { query: { metric_mode: 'total_count', average_threshold: '0.5' }, expect: 'summary', also: ['threshold'] },
     { query: { venue, institutional_threshold: String(institutionMedian) }, expect: 'dimension', also: ['threshold'] },
     { query: { search: name }, expect: 'summary', also: ['facts'] },
@@ -78,11 +84,17 @@ test('every path that can answer a request gives the same entries', async () => 
 
   const researcherCases: { query: Record<string, string>; expect: ResearcherPath; also: ResearcherPath[]; ordered?: boolean }[] = [
     { query: {}, expect: 'summary', also: ['facts'] },
+    { query: { metric_mode: 'adj_frac_count' }, expect: 'summary', also: ['facts'] },
+    { query: { metric_mode: 'frac_count' }, expect: 'summary', also: ['facts'] },
+    { query: { metric_mode: 'none' }, expect: 'summary', also: ['facts'] },
     { query: { start_year: String(years.lo), end_year: String(years.lo) }, expect: 'summary', also: ['facts'] },
     { query: { metric_mode: 'total_count' }, expect: 'summary', also: ['facts'] },
     { query: { venue }, expect: 'dimension', also: ['facts'] },
+    { query: { venue, metric_mode: 'frac_count', start_year: String(years.hi) }, expect: 'dimension', also: ['facts'] },
     { query: { topic }, expect: 'dimension', also: ['facts'] },
+    { query: { topic, metric_mode: 'none' }, expect: 'dimension', also: ['facts'] },
     { query: { individual_threshold: String(researcherMedian) }, expect: 'summary', also: ['facts'] },
+    { query: { metric_mode: 'frac_count', individual_threshold: String(researcherMedian) }, expect: 'summary', also: ['facts'] },
     { query: { venue, individual_threshold: String(researcherMedian) }, expect: 'dimension', also: ['facts'] },
     { query: { search: authorName }, expect: 'summary', also: ['facts'] },
     { query: { search: authorName.slice(0, 1) }, expect: 'summary', also: ['facts'] },
@@ -173,23 +185,29 @@ test('pipeline default summaries match server entry lists and serve.db generated
 
     const instPayload = JSON.parse(gunzipSync(fs.readFileSync(path.join(publicDir, 'default-institutions.json.gz'))).toString('utf8')) as {
       entries: InstitutionEntry[];
-      metadata: { generated_at: string };
+      metadata: { generated_at: string; metric_mode?: string };
     };
     const resPayload = JSON.parse(gunzipSync(fs.readFileSync(path.join(publicDir, 'default-researchers.json.gz'))).toString('utf8')) as {
       entries: Array<ResearcherEntry & { type?: string }>;
-      metadata: { generated_at: string };
+      metadata: { generated_at: string; metric_mode?: string };
     };
 
     const expectedFinalStamp = fs.statSync(finalDb).mtime.toISOString();
     assert.ok(instPayload.metadata.generated_at.endsWith('Z'));
     assert.equal(instPayload.metadata.generated_at, expectedFinalStamp);
     assert.equal(resPayload.metadata.generated_at, expectedFinalStamp);
+    assert.equal(instPayload.metadata.metric_mode, 'total_count');
+    assert.equal(resPayload.metadata.metric_mode, 'total_count');
     assert.equal(databaseGeneratedAt().toISOString(), fs.statSync(dbPath!).mtime.toISOString());
 
     const serverInsts = lists.institutionList(await readListFilters({}));
     const serverRes = lists.researcherList(await readListFilters({}));
+    const serverInstsTotal = lists.institutionList(await readListFilters({ metric_mode: 'total_count' }));
+    const serverResTotal = lists.researcherList(await readListFilters({ metric_mode: 'total_count' }));
     assert.deepEqual(institutionView(instPayload.entries), institutionView(serverInsts));
     assert.deepEqual(researcherView(resPayload.entries), researcherView(serverRes));
+    assert.deepEqual(institutionView(instPayload.entries), institutionView(serverInstsTotal));
+    assert.deepEqual(researcherView(resPayload.entries), researcherView(serverResTotal));
     assert.ok(resPayload.entries.every(entry => entry.type === 'researcher'));
   } finally {
     fs.rmSync(scratch, { recursive: true, force: true });

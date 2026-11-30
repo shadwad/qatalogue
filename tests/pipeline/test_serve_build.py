@@ -1,3 +1,5 @@
+import gzip
+import json
 import shutil
 import sqlite3
 import tempfile
@@ -620,6 +622,14 @@ class CheckBuildGuardsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="qatalogue-invariants-") as td:
             bad_path = Path(td) / "bad.db"
             shutil.copy2(SERVE_TMP_PATH, bad_path)
+            bad_public = Path(td) / "public"
+            shutil.copytree(PUBLIC_DIR, bad_public)
+            stale_inst = bad_public / "default-institutions.json.gz.tmp"
+            with gzip.open(stale_inst, "rt", encoding="utf-8") as fh:
+                stale_payload = json.load(fh)
+            stale_payload["metadata"].pop("metric_mode", None)
+            with gzip.open(stale_inst, "wt", encoding="utf-8") as fh:
+                json.dump(stale_payload, fh)
             with sqlite3.connect(bad_path) as sconn:
                 sconn.execute("UPDATE author_paper_facts SET fractional_share = 0.99 WHERE author_id = 'A' AND paper_id = 'P1'")
                 sconn.execute("UPDATE author_institution_paper_facts SET adjusted_fractional_share = 0.99 WHERE author_id = 'A' AND paper_id = 'P1'")
@@ -633,13 +643,14 @@ class CheckBuildGuardsTests(unittest.TestCase):
                 failures, notes = [], []
                 check_build.check_credit_conservation(bad, failures, notes)
                 check_build.check_referential_integrity(bad, failures, notes)
-                check_build.check_summary_parity(bad, failures, notes, public_dir=PUBLIC_DIR)
+                check_build.check_summary_parity(bad, failures, notes, public_dir=str(bad_public))
                 check_build.check_embedding_health(bad, failures, notes)
             joined = "\n".join(failures)
             self.assertIn("Paper credit conservation violated", joined)
             self.assertIn("Author-institution credit conservation violated", joined)
             self.assertIn("dangling row(s) in paper_topics.paper_id", joined)
             self.assertIn("performance_summary score parity mismatch", joined)
+            self.assertIn("default-institutions metadata.metric_mode mismatch", joined)
             self.assertIn("non-finite or non-positive vec_scale", joined)
             self.assertIn("byte length != dim", joined)
             self.assertIn("vec_mean", joined)

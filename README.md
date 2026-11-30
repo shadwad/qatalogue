@@ -7,7 +7,7 @@ Bibliometric explorer for Quantum Information Science and Technology (QIST) ([qa
 ## Features
 
 - **Lists:** Institutions and researchers sorted by name, affiliation/location, or score, with expandable faculty and paper rows linking to ORCID, OpenAlex, and DOIs.
-- **Attribution models:** *Adjusted Fractional*, *Fractional*, *Total*, and *None*, with individual, institutional, and average thresholds.
+- **Attribution models:** *Total*, *Fractional*, *Adjusted Fractional*, and *None*, with individual, institutional, and average thresholds.
 - **Network:** Force-directed and world-map co-authorship/institutional graphs with PNG export.
 - **Charts:** Cross-tabulations, time trends, histograms, scatter plots, and heat grids with evidence tables and PNG/CSV export.
 - **Paper search:** Title, abstract, keyword, and curated-topic search using `Xenova/bge-small-en-v1.5` embeddings and SQLite FTS5.

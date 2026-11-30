@@ -185,3 +185,10 @@ export function paperMetricScore(paper: Paper, metricMode: MetricMode): number {
   }
   return paper.score_share;
 }
+
+export function formatMetricScore(score: number, metricMode: MetricMode): string {
+  const value = Number(score);
+  if (!Number.isFinite(value)) return metricMode === 'total_count' ? '0' : '0.00';
+  if (metricMode === 'total_count') return (Math.round(value) || 0).toLocaleString();
+  return value.toFixed(2);
+}
