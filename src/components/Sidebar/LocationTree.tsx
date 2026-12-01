@@ -46,7 +46,13 @@ export function LocationTree({
   const [isExpanded, setIsExpanded] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedRegions, setExpandedRegions] = useState<Set<string>>(new Set());
+  const [toggledInSearch, setToggledInSearch] = useState<Set<string>>(new Set());
   const selectedSet = useMemo(() => new Set(selectedLocations), [selectedLocations]);
+  const q = searchQuery.trim().toLowerCase();
+
+  useEffect(() => {
+    setToggledInSearch(new Set());
+  }, [q]);
 
   // Statistics counts papers, so its list comes from the paper counts rather than from the entries of the list view.
   const paperLocations = isStatistics ? topicCounts?.locations : undefined;
@@ -79,22 +85,15 @@ export function LocationTree({
   }, [data, paperLocations, locationMapping, selectedLocations]);
 
   const locationsToDisplay = useMemo(() => {
-    if (!searchQuery) return locationHierarchy;
-    const lowerQuery = searchQuery.toLowerCase();
+    if (!q) return locationHierarchy;
     return locationHierarchy
       .map(node => {
-        if (node.region.toLowerCase().includes(lowerQuery)) return node;
-        const matchingLocations = node.locations.filter(c => c.toLowerCase().includes(lowerQuery));
+        if (node.region.toLowerCase().includes(q)) return node;
+        const matchingLocations = node.locations.filter(c => c.toLowerCase().includes(q));
         return matchingLocations.length > 0 ? { ...node, locations: matchingLocations } : null;
       })
       .filter((node): node is { region: string; locations: string[]; allLocations: string[] } => node !== null);
-  }, [locationHierarchy, searchQuery]);
-
-  useEffect(() => {
-    if (searchQuery) {
-      setExpandedRegions(new Set(locationsToDisplay.map(l => l.region)));
-    }
-  }, [searchQuery, locationsToDisplay]);
+  }, [locationHierarchy, q]);
 
   const toggleRegion = (locationsInRegion: string[]) => {
     const allSelected = locationsInRegion.every(c => selectedSet.has(c));
@@ -110,7 +109,8 @@ export function LocationTree({
   };
 
   const toggleRegionExpand = (region: string) => {
-    setExpandedRegions(prev => {
+    const setter = q ? setToggledInSearch : setExpandedRegions;
+    setter(prev => {
       const next = new Set(prev);
       if (next.has(region)) next.delete(region);
       else next.add(region);
@@ -171,7 +171,11 @@ export function LocationTree({
                 const allSelected = node.allLocations.every(c => selectedSet.has(c));
                 const someSelected = node.allLocations.some(c => selectedSet.has(c));
                 const isIndeterminate = someSelected && !allSelected;
-                const regionExpanded = expandedRegions.has(node.region);
+                const regionExpanded = q ? !toggledInSearch.has(node.region) : expandedRegions.has(node.region);
+                const regionCount = isStatistics
+                  ? (paperLocations ? (topicCounts?.regions?.[node.region] ?? 0) : undefined)
+                  : (locationCounts.regions[node.region] ?? 0);
+                const regDimmed = typeof regionCount === 'number' && regionCount === 0 && !allSelected && !isIndeterminate;
 
                 return (
                   <div key={node.region} className="flex flex-col">
@@ -188,7 +192,7 @@ export function LocationTree({
                         </button>
                       </Tooltip>
 
-                      <label className={`flex-1 min-w-0 flex items-start gap-3 cursor-pointer group text-xs leading-snug py-2 px-2 rounded-md transition-colors ease-[var(--ease-spring)] press-scale-sm ${allSelected ? 'bg-primary/10' : 'hover:bg-on-surface/5'}`}>
+                      <label className={`flex-1 min-w-0 flex items-start gap-3 cursor-pointer group text-xs leading-snug py-2 px-2 rounded-md transition-colors ease-[var(--ease-spring)] press-scale-sm ${allSelected ? 'bg-primary/10' : 'hover:bg-on-surface/5'} ${regDimmed ? 'opacity-50' : ''}`}>
                         <input
                           ref={el => { if (el) el.indeterminate = isIndeterminate; }}
                           type="checkbox"
@@ -204,10 +208,7 @@ export function LocationTree({
                         <span className={`flex-1 break-words ${allSelected || isIndeterminate ? 'text-primary font-bold' : 'text-on-surface-variant group-hover:text-on-surface'}`}>
                           {node.region}
                         </span>
-                        <FilterCount
-                          count={isStatistics ? (paperLocations && (topicCounts?.regions?.[node.region] ?? 0)) : (locationCounts.regions[node.region] ?? 0)}
-                          unit={unitLabel}
-                        />
+                        <FilterCount count={regionCount} unit={unitLabel} />
                       </label>
                     </div>
 
@@ -215,10 +216,14 @@ export function LocationTree({
                       <div className="ml-5 border-l border-outline/70 flex flex-col gap-0.5 my-0.5">
                         {node.locations.map(location => {
                           const isSelected = selectedSet.has(location);
+                          const locCount = isStatistics
+                            ? (paperLocations ? (paperLocations[location] ?? 0) : undefined)
+                            : (locationCounts.locations[location] ?? 0);
+                          const locDimmed = typeof locCount === 'number' && locCount === 0 && !isSelected;
                           return (
                             <label
                               key={location}
-                              className={`flex items-start gap-3 cursor-pointer group text-xs leading-snug py-2 pl-3 pr-2 rounded-md transition-colors ease-[var(--ease-spring)] press-scale-sm ${isSelected ? 'bg-primary/10' : 'hover:bg-on-surface/5'}`}
+                              className={`flex items-start gap-3 cursor-pointer group text-xs leading-snug py-2 pl-3 pr-2 rounded-md transition-colors ease-[var(--ease-spring)] press-scale-sm ${isSelected ? 'bg-primary/10' : 'hover:bg-on-surface/5'} ${locDimmed ? 'opacity-50' : ''}`}
                             >
                               <input
                                 type="checkbox"
@@ -232,10 +237,7 @@ export function LocationTree({
                               <span className={`flex-1 break-words ${isSelected ? 'text-primary font-bold' : 'text-on-surface-variant group-hover:text-on-surface'}`}>
                                 {location}
                               </span>
-                              <FilterCount
-                                count={isStatistics ? (paperLocations && (paperLocations[location] ?? 0)) : (locationCounts.locations[location] ?? 0)}
-                                unit={unitLabel}
-                              />
+                              <FilterCount count={locCount} unit={unitLabel} />
                             </label>
                           );
                         })}

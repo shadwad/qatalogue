@@ -10,7 +10,9 @@ import { Shimmer } from '../ui/Shimmer';
 import { Tooltip } from '../ui/Tooltip';
 import type { PaperSearchResponse } from './PaperSearch';
 
-const FIELD_LABEL: Record<string, string> = { title: 'Title', keywords: 'Keywords', abstract: 'Abstract', text: 'Text' };
+const FIELD_LABEL: Record<string, string> = {
+  title: 'Title', keywords: 'Keywords', abstract: 'Abstract', topics: 'Topics', text: 'Text',
+};
 
 interface PaperSearchPanelProps {
   panelRef: React.RefObject<HTMLDivElement | null>;
@@ -49,7 +51,7 @@ export const PaperSearchPanel: React.FC<PaperSearchPanelProps> = ({
       role="region"
       aria-label="Matching papers"
       style={{ top: anchor.top, left: anchor.left, width: anchor.width, maxHeight: `min(70vh, ${Math.max(240, window.innerHeight - anchor.top - 16)}px)` }}
-      className="fixed z-[60] bg-surface border border-outline rounded-xl shadow-popover flex flex-col"
+      className="fixed z-[45] bg-surface border border-outline rounded-xl shadow-popover flex flex-col"
     >
       <div className="flex items-start justify-between gap-3 px-4 pt-3 pb-2 border-b border-outline">
         <div className="text-xs text-on-surface-variant leading-relaxed min-w-0">
@@ -57,7 +59,7 @@ export const PaperSearchPanel: React.FC<PaperSearchPanelProps> = ({
           {total === 1 ? 'paper matches' : 'papers match'} <span className="text-on-surface break-words">“{current.query}”</span>
           <div className="text-[11px] opacity-80">
             {showStatistics
-              ? 'Charts are computed from these papers (before location filters).'
+              ? 'Charts are computed from these papers.'
               : 'The list and network are computed from these papers.'}
           </div>
           {current.expansions.length > 0 && (
@@ -68,7 +70,7 @@ export const PaperSearchPanel: React.FC<PaperSearchPanelProps> = ({
         </div>
         <div className="flex items-center gap-1 shrink-0">
           <HelpHint label="How paper search works">
-            Papers match on the words in their title, keywords, and abstract, and on meaning, so papers with different wording still appear. Results follow the current filters.
+            Papers match on the words in their title, keywords, abstract, and topics, and on meaning, so papers with different wording still appear. Results follow the current filters.
           </HelpHint>
           <Tooltip contents content="Close paper results">
             <button
@@ -93,7 +95,7 @@ export const PaperSearchPanel: React.FC<PaperSearchPanelProps> = ({
                   href={link.href}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="group/link text-sm text-on-surface hover:text-primary transition-colors leading-snug inline"
+                  className={`${CONTROL_FOCUS} rounded-sm group/link text-sm text-on-surface hover:text-primary transition-colors leading-snug inline`}
                 >
                   <span dangerouslySetInnerHTML={{ __html: sanitizePaperTitle(p.title) }} />
                   <ExternalLink className="inline w-3 h-3 ml-1 -mt-0.5 opacity-0 group-hover/link:opacity-70 transition-opacity" aria-hidden="true" />

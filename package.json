@@ -1,7 +1,7 @@
 {
   "name": "qatalogue",
   "private": true,
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "An open bibliometric explorer for quantum information science and technology",
   "author": {
     "name": "Shadnan Azwad Khan",

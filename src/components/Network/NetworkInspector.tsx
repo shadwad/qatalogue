@@ -5,7 +5,7 @@ import { formatMetricScore, metricShortPrefix } from '../Rows/utils';
 import { Tooltip } from '../ui/Tooltip';
 import { CONTROL_FOCUS } from '../ui/Controls';
 import type { LinkedPairs, NodeStats } from './graph';
-import { keyLinkLine, type GeoPosition } from './types';
+import { formatLocationSubtitle, keyLinkLine, type GeoPosition } from './types';
 
 interface NetworkInspectorProps {
   focusId: string;
@@ -37,6 +37,8 @@ export function NetworkInspector({
   onOpenInList,
 }: NetworkInspectorProps) {
   const secondary = entrySecondary(entry);
+  const subtitle = formatLocationSubtitle(position?.[3], secondary);
+  const showApprox = isMap && position?.[2] === 'location';
   const showPaperCount = metricMode !== 'total_count' && entry.paper_count !== undefined;
 
   return (
@@ -61,10 +63,10 @@ export function NetworkInspector({
           </Tooltip>
         )}
       </div>
-      {(secondary || position) && (
+      {(subtitle || showApprox) && (
         <div className="text-xs text-on-surface-variant mb-2 md:mb-3 pl-[18px]">
-          {[position?.[3], secondary].filter(Boolean).join(', ')}
-          {isMap && position?.[2] === 'location' && (
+          {subtitle}
+          {showApprox && (
             <div className="italic mt-0.5">Approximate position (placed at the center of its location)</div>
           )}
         </div>
@@ -93,7 +95,7 @@ export function NetworkInspector({
           {strongestTies.map(t => (
             <div key={t.id} className="flex justify-between gap-2 text-xs">
               <span className="truncate text-on-surface">{t.name}</span>
-              <span className="font-mono text-on-surface-variant shrink-0">{t.papers} {t.papers === 1 ? 'paper' : 'papers'}</span>
+              <span className="font-mono text-on-surface-variant shrink-0">{t.papers.toLocaleString()} {t.papers === 1 ? 'paper' : 'papers'}</span>
             </div>
           ))}
         </div>

@@ -8,11 +8,11 @@ import { ChartPlots } from '../../src/components/Statistics/ChartPlots';
 import { FigureFrame } from '../../src/components/Statistics/FigureFrame';
 import { HeatGrid } from '../../src/components/Statistics/HeatGrid';
 import { rowLabelWidth } from '../../src/components/Statistics/useAxisLabelMetrics';
-import { horizontalTicks, panelLayout } from '../../src/components/Statistics/plotLayout';
+import { horizontalTicks, panelLayout, yAxisTicks } from '../../src/components/Statistics/plotLayout';
 import { chartChoices, decodeFigures, encodeFigures, layoutFigures, MAX_FIGURES, newChart } from '../../src/components/Statistics/figureConfig';
 import { readUrlState, toSearch } from '../../src/hooks/urlState';
 import { focusAddedChart } from '../../src/components/Statistics/figureViewport';
-import { assignSeriesSlots, blankChart, chartValue, configureChart, FORMS, keysOf, measures, rowFields, splitFields, type ChartSpec } from '../../shared/chart';
+import { assignSeriesSlots, blankChart, chartValue, configureChart, FORMS, hasPlottableValues, keysOf, measures, resolveSeriesSelection, rowFields, splitFields, type ChartSpec } from '../../shared/chart';
 
 test('every chart form starts without bindings and supports more than one variable', () => {
   for (const form of keysOf(FORMS)) {
@@ -269,4 +269,71 @@ test('a series keeps its color when others are shown or hidden', () => {
   // More series than the palette get the next slots up, without disturbing the first five.
   const many = assignSeriesSlots(first, ['a', 'b', 'c', 'd', 'e', 'f', 'g']);
   assert.deepEqual(slotsOf(many), { a: 0, b: 1, c: 2, d: 3, e: 4, f: 5, g: 6 });
+});
+
+test('stale bin and panels clear across transitions and Select all keeps all capped series', () => {
+  const numSpec: ChartSpec = { ...blankChart('bar'), row: 'authors', bin: 5 };
+  assert.equal(configureChart(numSpec, { row: 'institutions' }).bin, 5);
+  assert.equal(configureChart(numSpec, { row: 'topic' }).bin, 1);
+
+  const lineSpec: ChartSpec = { ...blankChart('line'), row: 'year', split: 'topic', panels: 'independent' };
+  assert.equal(configureChart(lineSpec, { split: 'venue' }).panels, 'independent');
+  assert.equal(configureChart(lineSpec, { form: 'bar' }).panels, undefined);
+  assert.equal(configureChart(lineSpec, { split: '' }).panels, undefined);
+
+  const [cleaned] = decodeFigures(['chart.bar.topic..papers.authors.5.independent']);
+  assert.ok(cleaned?.type === 'custom');
+  assert.equal(cleaned.vars.bin, 1);
+  assert.equal(cleaned.vars.panels, undefined);
+
+  assert.deepEqual(resolveSeriesSelection(undefined, ['a', 'b', 'c', 'd', 'e', 'f'], true), ['a', 'b', 'c', 'd', 'e', 'f']);
+  assert.deepEqual(resolveSeriesSelection(['a'], ['a', 'b', 'c', 'd', 'e', 'f'], true), ['a']);
+  assert.deepEqual(resolveSeriesSelection([], ['a', 'b', 'c', 'd', 'e', 'f'], true), []);
+  assert.equal(resolveSeriesSelection(undefined, ['a', 'b'], false), undefined);
+});
+
+test('empty-measure charts guard Table view, stack share scales to stackMax, and SVG axes/marks stay readable', () => {
+  const unaffiliated = summarizeChart({
+    ids: ['u1'], row: 'year', split: '', bin: 1,
+    counts: () => ({ authors: 1, institutions: null, locations: null }),
+    categories: () => ['2024'],
+  });
+  const rows = [{ id: '2024', label: '2024' }];
+  const cols = [{ id: '', label: 'All' }];
+  const emptySpec: ChartSpec = { ...blankChart('bar'), row: 'year', value: 'institutions' };
+  assert.equal(hasPlottableValues(emptySpec, unaffiliated, rows, cols), false);
+  const emptyTable = renderToStaticMarkup(createElement(ChartPlots, {
+    spec: emptySpec, data: unaffiliated, rows, columns: cols, width: 480, partialYear: null, table: true, busy: false, action: () => undefined,
+  }));
+  assert.ok(emptyTable.includes('This measure has no values for these papers.'));
+  assert.ok(!emptyTable.includes('<table'));
+
+  const stackData = summarizeChart({
+    ids: ['p1', 'p2', 'p3', 'p4'], row: 'year', split: 'reach', bin: 1,
+    counts: () => ({ authors: 2, institutions: 1, locations: 1 }),
+    categories: (field, id) => field === 'year' ? [id === 'p1' || id === 'p2' ? '2024' : '2025'] : ['single'],
+  });
+  const stackRender = (value: 'share' | 'rowShare') => renderToStaticMarkup(createElement(ChartPlots, {
+    spec: { ...blankChart('stack'), row: 'year', split: 'reach', value },
+    data: stackData,
+    rows: [{ id: '2024', label: '2024' }, { id: '2025', label: '2025' }],
+    columns: [{ id: 'single', label: 'Single institution' }],
+    width: 480, partialYear: null, table: false, busy: false, action: () => undefined,
+  }));
+  assert.ok(stackRender('share').includes('Scale 0 to 50%'));
+  assert.ok(stackRender('rowShare').includes('Scale 0 to 100%'));
+
+  assert.deepEqual(yAxisTicks(0, 'papers'), [0]);
+  assert.deepEqual(yAxisTicks(1, 'papers'), [0, 1]);
+  assert.deepEqual(yAxisTicks(3, 'papers'), [0, 2, 3]);
+  assert.deepEqual(yAxisTicks(0.4, 'share'), [0, 0.2, 0.4]);
+
+  const lineMarkup = renderToStaticMarkup(createElement(ChartPlots, {
+    spec: { ...blankChart('line'), row: 'year', value: 'papers' },
+    data: unaffiliated, rows, columns: cols, width: 480, partialYear: null, table: false, busy: false, action: () => undefined,
+  }));
+  assert.ok(lineMarkup.includes('r="12" fill="transparent"'));
+  assert.ok(!lineMarkup.includes('<title>'));
+  assert.ok(!/<text[^>]*>Paper count<\/text>/.test(lineMarkup));
+  assert.ok(lineMarkup.split('<svg')[0].includes('>Paper count</p>'));
 });

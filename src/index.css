@@ -256,14 +256,14 @@
   /* Glassmorphism Overlay (Liquid Glass) */
   .glass-overlay {
     background-color: rgba(255, 255, 255, 0.05);
-    backdrop-filter: blur(18px) saturate(180%) contrast(105%);
     -webkit-backdrop-filter: blur(18px) saturate(180%) contrast(105%);
+    backdrop-filter: blur(18px) saturate(180%) contrast(105%);
   }
 
   .dark .glass-overlay {
     background-color: rgba(255, 255, 255, 0.03);
-    backdrop-filter: blur(18px) saturate(180%) brightness(70%);
     -webkit-backdrop-filter: blur(18px) saturate(180%) brightness(70%);
+    backdrop-filter: blur(18px) saturate(180%) brightness(70%);
   }
 
   /* Tasteful Grain Overlay */
@@ -558,6 +558,10 @@
   max-height: none;
   overflow: visible;
 }
+[data-image-export] [data-scroll-fade],
+[data-image-export] [data-export-hidden] {
+  display: none !important;
+}
 
 /* Filter lists: a slim scrollbar in the app's outline colour. Its 8px width stands in for the lists' right padding. */
 .custom-scrollbar::-webkit-scrollbar { width: 8px; }
@@ -574,17 +578,24 @@
   .row-detail-reveal {
     display: grid;
     grid-template-rows: 1fr;
-    overflow: hidden;
+    overflow: visible;
     animation: row-detail-open 240ms ease-out both;
   }
 
   .row-detail-reveal > div {
     min-height: 0;
-    overflow: hidden;
+    overflow: visible;
+    animation: row-detail-clip 240ms linear both;
   }
 
   @keyframes row-detail-open {
-    from { grid-template-rows: 0fr; }
-    to { grid-template-rows: 1fr; }
+    from { grid-template-rows: 0fr; overflow: hidden; }
+    99% { overflow: hidden; }
+    to { grid-template-rows: 1fr; overflow: visible; }
+  }
+
+  @keyframes row-detail-clip {
+    from, 99% { overflow: hidden; }
+    to { overflow: visible; }
   }
 }

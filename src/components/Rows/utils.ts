@@ -76,15 +76,21 @@ export function syncDetailCacheGeneration(generatedAt: string | undefined): void
   lastGeneratedAt = generatedAt;
 }
 
-export async function fetchDetail<T>(url: URL, signal: AbortSignal): Promise<T> {
+/** Fetches JSON from a detail endpoint, caching the response and reporting whether it was served from cache. */
+export async function fetchDetailWithStatus<T>(url: URL, signal: AbortSignal): Promise<{ data: T; cached: boolean }> {
   const cacheKey = url.toString();
   const cached = detailCache.get(cacheKey);
-  if (cached !== undefined) return cached as T;
+  if (cached !== undefined) return { data: cached as T, cached: true };
   const response = await fetch(cacheKey, { signal });
   if (!response.ok) throw new Error(`HTTP error ${response.status}`);
   const json = (await response.json()) as T;
   detailCache.set(cacheKey, json);
-  return json;
+  return { data: json, cached: false };
+}
+
+export async function fetchDetail<T>(url: URL, signal: AbortSignal): Promise<T> {
+  const { data } = await fetchDetailWithStatus<T>(url, signal);
+  return data;
 }
 
 const appendFilterParams = (url: URL, key: string, values: readonly string[] = []) => {
@@ -118,7 +124,9 @@ export function buildDetailUrl(
   }
   url.searchParams.set('metric_mode', filters.metricMode);
   // Only the researchers an institution counts are thresholded by the server; the other detail routes ignore thresholds.
-  if (endpoint === '/api/faculty') url.searchParams.set('individual_threshold', String(filters.facultyMinContribution));
+  if (endpoint === '/api/faculty' && filters.metricMode !== 'none') {
+    url.searchParams.set('individual_threshold', String(filters.facultyMinContribution));
+  }
   if (filters.startYear !== undefined) url.searchParams.set('start_year', String(filters.startYear));
   if (filters.endYear !== undefined) url.searchParams.set('end_year', String(filters.endYear));
   appendFilterParams(url, 'topic', filters.topicFilter);
@@ -134,7 +142,7 @@ export function detailFilterSignature(filters: DetailFilterParams, includeLocati
     filters.metricMode,
     filters.startYear ?? null,
     filters.endYear ?? null,
-    includeLocations ? filters.facultyMinContribution : 0,
+    includeLocations && filters.metricMode !== 'none' ? filters.facultyMinContribution : 0,
     filters.topicFilter,
     filters.platformFilter,
     [...filters.selectedVenues].sort(),

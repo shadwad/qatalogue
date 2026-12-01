@@ -54,6 +54,7 @@ function loadExtractorInProcess(): Promise<Extractor> {
 }
 
 const queryCache = new LRUCache<string, Float32Array>({ max: 1000 });
+const inFlightEmbeds = new Map<string, Promise<Float32Array>>();
 
 /** L2-normalised query vector (with the model's query instruction prefix), executed off the event loop in searchWorker. */
 export async function embedQuery(text: string): Promise<Float32Array> {
@@ -61,25 +62,35 @@ export async function embedQuery(text: string): Promise<Float32Array> {
   const cached = queryCache.get(cacheKey);
   if (cached) return cached;
 
-  let vec: Float32Array | null = null;
-  try {
-    vec = await workerEmbedQuery(text, workerConfig);
-  } catch (err) {
-    if (isSearchWorkerActive()) throw err;
-    vec = null;
-  }
-  if (!vec) {
-    const ex = await loadExtractorInProcess();
-    const out = await ex([embeddingConfig.queryPrefix + text], {
-      pooling: embeddingConfig.pooling, normalize: true, truncation: true, max_length: embeddingConfig.maxLength,
-    });
-    vec = Float32Array.from(out.data);
-  }
-  if (vec.length !== embeddingConfig.dim) {
-    throw new Error(`Query embedder returned dim ${vec.length}, config says ${embeddingConfig.dim}`);
-  }
-  queryCache.set(cacheKey, vec);
-  return vec;
+  const pending = inFlightEmbeds.get(cacheKey);
+  if (pending) return pending;
+
+  const promise = (async (): Promise<Float32Array> => {
+    let vec: Float32Array | null = null;
+    try {
+      vec = await workerEmbedQuery(text, workerConfig);
+    } catch (err) {
+      if (isSearchWorkerActive()) throw err;
+      vec = null;
+    }
+    if (!vec) {
+      const ex = await loadExtractorInProcess();
+      const out = await ex([embeddingConfig.queryPrefix + text], {
+        pooling: embeddingConfig.pooling, normalize: true, truncation: true, max_length: embeddingConfig.maxLength,
+      });
+      vec = Float32Array.from(out.data);
+    }
+    if (vec.length !== embeddingConfig.dim) {
+      throw new Error(`Query embedder returned dim ${vec.length}, config says ${embeddingConfig.dim}`);
+    }
+    queryCache.set(cacheKey, vec);
+    return vec;
+  })().finally(() => {
+    if (inFlightEmbeds.get(cacheKey) === promise) inFlightEmbeds.delete(cacheKey);
+  });
+
+  inFlightEmbeds.set(cacheKey, promise);
+  return promise;
 }
 
 export function warmEmbedder(): Promise<unknown> {

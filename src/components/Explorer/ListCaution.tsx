@@ -40,26 +40,28 @@ export function ListCaution({ viewMode, onOpenMethodology }: ListCautionProps) {
   };
 
   return (
-    <p role="note" className="flex shrink-0 items-start gap-2 border-b border-outline-variant bg-surface px-4 py-2 text-xs leading-snug text-on-surface-variant @2xl/results:px-6 @5xl/results:px-10">
-      <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-      <span className="min-w-0 flex-1">
-        {LIST_CAUTION[viewMode]}{' '}
-        <button type="button" onClick={onOpenMethodology} className={`${CONTROL_FOCUS} cursor-pointer font-semibold underline underline-offset-2 hover:text-primary`}>
-          Methodology
+    <div className="shrink-0 border-b border-outline-variant bg-surface">
+      <p role="note" className="mx-auto flex w-full max-w-screen-2xl items-start gap-2 px-4 py-2 text-xs leading-snug text-on-surface-variant @2xl/results:px-6 @5xl/results:px-10">
+        <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+        <span className="min-w-0 flex-1">
+          {LIST_CAUTION[viewMode]}{' '}
+          <button type="button" onClick={onOpenMethodology} className={`${CONTROL_FOCUS} cursor-pointer font-semibold underline underline-offset-2 hover:text-primary`}>
+            Methodology
+          </button>
+          {CORRECTION_HREF && (
+            <>
+              {' · '}
+              <a href={CORRECTION_HREF} className={`${CONTROL_FOCUS} font-semibold underline underline-offset-2 hover:text-primary`}>
+                Email a correction
+              </a>
+            </>
+          )}
+        </span>
+        <button type="button" onClick={dismiss} aria-label="Dismiss this note"
+          className={`${CONTROL_FOCUS} -my-1 -mr-1 flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full hover:text-primary`}>
+          <X className="size-3.5" aria-hidden="true" />
         </button>
-        {CORRECTION_HREF && (
-          <>
-            {' · '}
-            <a href={CORRECTION_HREF} className={`${CONTROL_FOCUS} font-semibold underline underline-offset-2 hover:text-primary`}>
-              Email a correction
-            </a>
-          </>
-        )}
-      </span>
-      <button type="button" onClick={dismiss} aria-label="Dismiss this note"
-        className={`${CONTROL_FOCUS} -my-1 -mr-1 flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full hover:text-primary`}>
-        <X className="size-3.5" aria-hidden="true" />
-      </button>
-    </p>
+      </p>
+    </div>
   );
 }

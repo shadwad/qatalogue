@@ -72,7 +72,7 @@ const StatisticsView: React.FC<StatisticsViewProps> = ({ scrollRef }) => {
   });
 
   return (
-    <div className="mx-auto w-full max-w-[2400px] px-2 pb-2 md:px-6 md:pb-6">
+    <div className="mx-auto w-full max-w-[2400px] px-4 pb-2 md:px-6 md:pb-6">
       <div ref={toolbarRef} className="sticky top-0 z-20 flex min-h-[52px] flex-wrap items-center justify-end gap-2 bg-background py-2.5" data-selection-strip>
         {/* After a click on a chart has narrowed the filters: what they now show, and the way back, at the left where the eye
             goes first. Add chart holds the right edge; the buttons that come and go sit to its left. */}

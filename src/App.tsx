@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Filter } from 'lucide-react';
 import { ListCaution } from './components/Explorer/ListCaution';
 import { MobileTabBar, PhoneViewSwitch } from './components/Explorer/MobileTabBar';
@@ -6,6 +6,7 @@ import { ResultsList } from './components/Explorer/ResultsList';
 import { ResultsNavigation, showsLayout, type ResultsView } from './components/Explorer/ResultsNavigation';
 import { SiteCredit, SyncStatus } from './components/Explorer/SiteFooter';
 import { SiteHeader } from './components/Explorer/SiteHeader';
+import { ModalBoundary } from './components/Modals/ModalBoundary';
 import { QueryPromptModal, type QueryPromptNavigation } from './components/Modals/QueryPromptModal';
 import { ListHeader } from './components/Rows/ListHeader';
 import { Sidebar } from './components/Sidebar/Sidebar';
@@ -60,6 +61,10 @@ export default function App() {
     handleResultsScroll,
   } = useResponsiveShell(parentRef);
 
+  useEffect(() => {
+    if (isTabletUp) setAboutOpen(false);
+  }, [isTabletUp]);
+
   const {
     generatedAt,
     viewMode,
@@ -92,8 +97,11 @@ export default function App() {
     selectedVenues,
     startYear,
     endYear,
+    facultyMinContribution,
     setFacultyMinContribution,
+    institutionMinContribution,
     setInstitutionMinContribution,
+    avgContributionMin,
     setAvgContributionMin,
     metricMode,
     displayMode,
@@ -181,6 +189,41 @@ export default function App() {
 
   const rowNumberDigits = Math.max(3, filteredAndSortedEntries.length.toLocaleString().length);
   const rowNumberWidth = `calc(${rowNumberDigits * 0.5}rem + var(--list-number-gutter))`;
+  const scrollResetKey = useMemo(() => JSON.stringify([
+    viewMode,
+    metricMode,
+    sortConfig.column,
+    sortConfig.direction,
+    startYear,
+    endYear,
+    searchScope,
+    nameQuery,
+    paperQuery,
+    topicFilter,
+    platformFilter,
+    selectedVenues,
+    selectedLocations,
+    facultyMinContribution,
+    institutionMinContribution,
+    avgContributionMin,
+  ]), [
+    viewMode,
+    metricMode,
+    sortConfig.column,
+    sortConfig.direction,
+    startYear,
+    endYear,
+    searchScope,
+    nameQuery,
+    paperQuery,
+    topicFilter,
+    platformFilter,
+    selectedVenues,
+    selectedLocations,
+    facultyMinContribution,
+    institutionMinContribution,
+    avgContributionMin,
+  ]);
 
   return (
     <div className="flex flex-col h-[100dvh] max-w-[2560px] mx-auto w-full overflow-hidden bg-background text-on-background relative">
@@ -201,6 +244,7 @@ export default function App() {
         topicFilter={topicFilter}
         platformFilter={platformFilter}
         selectedVenues={selectedVenues}
+        selectedLocations={selectedLocations}
         theme={theme}
         toggleTheme={toggleTheme}
         onScrollTop={() => {
@@ -289,6 +333,7 @@ export default function App() {
                   entries={networkEntries}
                   viewMode={viewMode}
                   metricMode={metricMode}
+                  individualThreshold={viewMode === 'institution' ? facultyMinContribution : 0}
                   layout={networkLayout}
                   searchQuery={nameQuery}
                   paperQuery={paperQuery}
@@ -322,7 +367,7 @@ export default function App() {
 
           <div
             ref={parentRef}
-            className={`min-h-0 flex-1 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] px-2 md:px-0 md:pr-1.5 lg:pr-0 lg:mr-2.5 ${showNetwork ? 'hidden' : ''}`}
+            className={`min-h-0 flex-1 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] md:pr-1.5 lg:pr-0 lg:mr-2.5 ${showNetwork ? 'hidden' : ''}`}
             onScroll={handleResultsScroll}
           >
             {showNetwork ? null : isOpeningView || (isSwitchingFocus && !showStatistics) ? (
@@ -361,6 +406,8 @@ export default function App() {
                 topicFilter={topicFilter}
                 platformFilter={platformFilter}
                 selectedVenues={selectedVenues}
+                selectedLocations={selectedLocations}
+                scrollResetKey={scrollResetKey}
                 pendingScrollId={pendingScrollId}
                 onScrolledToPending={handleScrolledToPending}
               />
@@ -394,14 +441,14 @@ export default function App() {
         <QueryPromptModal navigation={navigation} onConfirm={queryPrompt.confirm} />
       )}
       {isMethodologyOpen && (
-        <Suspense fallback={null}>
+        <ModalBoundary title="Methodology" onClose={() => setMethodologyOpen(false)}>
           <MethodologyModal onClose={() => setMethodologyOpen(false)} />
-        </Suspense>
+        </ModalBoundary>
       )}
       {isAboutOpen && (
-        <Suspense fallback={null}>
+        <ModalBoundary title="About" onClose={() => setAboutOpen(false)}>
           <AboutModal generatedAt={generatedAt} onClose={() => setAboutOpen(false)} />
-        </Suspense>
+        </ModalBoundary>
       )}
     </div>
   );

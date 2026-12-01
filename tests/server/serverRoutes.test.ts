@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
+import Database from 'better-sqlite3';
 import { buildFixtureServeDb } from '../helpers/fixtureDb';
 
 const fixture = buildFixtureServeDb('qatalogue-routes-');
@@ -228,6 +229,7 @@ test('POST /api/network validates JSON, handles empty institution_geo, and retur
 
   const empty = await postRaw(JSON.stringify({ view: 'institution', ids: [] }));
   assert.equal(empty.status, 200);
+  assert.equal(empty.headers.get('cache-control'), 'no-cache');
   assert.deepEqual(empty.body, { edges: [] });
 
   const instNet = await postRaw(JSON.stringify({ view: 'institution', ids: ['I1', 'I2', 'I4'] }));
@@ -258,6 +260,17 @@ test('GET /api/stats/chart, /api/stats/evidence, and /api/search/papers validate
   assert.equal(evidenceInsts.status, 200);
   assert.ok(evidenceInsts.body.total >= 1);
 
+  for (const field of ['authors', 'institutions', 'locations'] as const) {
+    const chart = await request<{ cells: Array<{ row: string; papers: number }> }>(`/api/stats/chart?row=${field}&bin=1`);
+    assert.equal(chart.status, 200);
+    assert.ok(chart.body.cells.length > 0, `expected chart cells for ${field}`);
+    for (const cell of chart.body.cells) {
+      const ev = await request<{ total: number }>(`/api/stats/evidence?field=${field}&value=${cell.row}&bin=1&view=papers`);
+      assert.equal(ev.status, 200);
+      assert.equal(ev.body.total, cell.papers, `evidence parity for ${field}=${cell.row}`);
+    }
+  }
+
   const emptyEvidencePapers = await request('/api/stats/evidence?field=year&value=1999&view=papers');
   assert.equal(emptyEvidencePapers.status, 200);
   assert.deepEqual(emptyEvidencePapers.body, { total: 0, papers: [] });
@@ -273,6 +286,7 @@ test('GET /api/stats/chart, /api/stats/evidence, and /api/search/papers validate
 
   const shortSearch = await request<{ results: unknown[] }>('/api/search/papers?q=a');
   assert.equal(shortSearch.status, 200);
+  assert.equal(shortSearch.headers.get('cache-control'), 'no-cache');
   assert.deepEqual(shortSearch.body.results, []);
 
   assert.equal((await request('/api/search/papers?q=a&limit=0')).status, 400);
@@ -287,6 +301,11 @@ test('GET /api/stats/chart, /api/stats/evidence, and /api/search/papers validate
     const noHit = await request<{ results: unknown[] }>('/api/search/papers?q=quantum');
     assert.equal(noHit.status, 200);
     assert.deepEqual(noHit.body.results, []);
+
+    const boundaryQuery = encodeURIComponent(`${'x'.repeat(299)} abc`);
+    const sliced = await request<{ query: string }>(`/api/search/papers?q=${boundaryQuery}`);
+    assert.equal(sliced.status, 200);
+    assert.equal(sliced.body.query, 'x'.repeat(299));
   } finally {
     _setQueryEmbedderForTests(null);
   }
@@ -360,6 +379,14 @@ test('/api/meta reports generated_at matching DB mtime, placeholder authors are 
   assert.equal(pEvidence.status, 200);
   assert.equal(pEvidence.headers.get('cache-control'), 'no-cache');
   assert.deepEqual(pEvidence.body, { total: 0, papers: [] });
+
+  const aEvidence = await request<{ total: number }>('/api/stats/evidence?entity=researcher:A&field=year&value=2024&view=papers');
+  assert.equal(aEvidence.status, 200);
+  assert.equal(aEvidence.body.total, 2);
+
+  const instThresh = await request<{ entries: unknown[] }>('/api/entries/institutions?metric_mode=total_count&individual_threshold=1');
+  assert.equal(instThresh.status, 200);
+  assert.equal(instThresh.body.entries.length, 3);
 
   const yearEvidence = await request('/api/stats/evidence?field=year&value=2024&view=papers');
   assert.equal(yearEvidence.status, 200);
@@ -436,4 +463,90 @@ test('/api/meta reports generated_at matching DB mtime, placeholder authors are 
     fs.rmSync(distDir, { recursive: true, force: true });
     fs.rmSync(path.join(fixture.tempDir, 'public', 'config'), { recursive: true, force: true });
   }
+});
+
+test('detail routes expose unaffiliated researcher papers and sort faculty alphabetically under metric_mode=none', async () => {
+  const db = new Database(fixture.dbPath);
+  try {
+    db.exec(`
+      INSERT INTO authors (author_id, name, orcid, is_placeholder, latest_affiliation, latest_location_code, search_aliases) VALUES
+        ('U_ONLY', 'Unaffiliated Only', NULL, 0, NULL, NULL, NULL),
+        ('U_PARTIAL', 'Partially Affiliated', NULL, 0, 'Institute X', 'US', NULL),
+        ('A_ALPHA', 'Alpha Author', NULL, 0, 'Order Inst', 'US', NULL),
+        ('A_ZED', 'Zed Author', NULL, 0, 'Order Inst', 'US', NULL);
+      INSERT INTO institutions (inst_id, display_name, ror, location_code, openalex_id, search_aliases) VALUES
+        ('I_NONE_ORDER', 'Order Inst', NULL, 'US', 'I_NONE_ORDER', NULL);
+      INSERT INTO paper_facts (paper_id, title, year, venue_id, venue_name, total_authors, doi, publication_date) VALUES
+        ('PU_ONLY', 'Solo Unaffiliated Paper', 2024, 'S4210195673', 'PRX Quantum', 1, NULL, '2024-05-01'),
+        ('PU_AFF', 'Affiliated Paper', 2024, 'S4210195673', 'PRX Quantum', 1, NULL, '2024-06-01'),
+        ('PU_UNAFF', 'Second Unaffiliated Paper', 2023, 'S4210195673', 'PRX Quantum', 1, NULL, '2023-06-01'),
+        ('P_ORD1', 'Order One', 2024, 'S4210195673', 'PRX Quantum', 1, NULL, '2024-01-01'),
+        ('P_ORD2', 'Order Two', 2024, 'S4210195673', 'PRX Quantum', 1, NULL, '2024-02-01'),
+        ('P_ORD3', 'Order Three', 2024, 'S4210195673', 'PRX Quantum', 1, NULL, '2024-03-01');
+      INSERT INTO author_paper_facts (author_id, paper_id, canonical_author_count, fractional_share, total_authors) VALUES
+        ('U_ONLY', 'PU_ONLY', 1, 1.0, 1),
+        ('U_PARTIAL', 'PU_AFF', 1, 1.0, 1),
+        ('U_PARTIAL', 'PU_UNAFF', 1, 1.0, 1);
+      INSERT INTO author_institution_paper_facts (author_id, institution_id, paper_id, year, venue_id, location_code, canonical_author_count, fractional_share, adjusted_fractional_share) VALUES
+        ('U_PARTIAL', 'I1', 'PU_AFF', 2024, 'S4210195673', 'US', 1, 1.0, 1.0),
+        ('A_ZED', 'I_NONE_ORDER', 'P_ORD1', 2024, 'S4210195673', 'US', 1, 1.0, 1.0),
+        ('A_ZED', 'I_NONE_ORDER', 'P_ORD2', 2024, 'S4210195673', 'US', 1, 1.0, 1.0),
+        ('A_ALPHA', 'I_NONE_ORDER', 'P_ORD3', 2024, 'S4210195673', 'US', 1, 1.0, 1.0);
+    `);
+  } finally {
+    db.close();
+  }
+
+  const uOnlyInsts = await request<{ institutions: Array<{ institution_id: string; institution_name: string; paper_count: number }> }>(
+    '/api/institutions?author_id=U_ONLY',
+  );
+  assert.equal(uOnlyInsts.status, 200);
+  assert.deepEqual(
+    uOnlyInsts.body.institutions.map(i => ({ id: i.institution_id, name: i.institution_name, papers: i.paper_count })),
+    [{ id: '__unaffiliated__', name: 'Unaffiliated', papers: 1 }],
+  );
+
+  const uOnlyUs = await request<{ institutions: unknown[] }>('/api/institutions?author_id=U_ONLY&location=US');
+  assert.equal(uOnlyUs.status, 200);
+  assert.deepEqual(uOnlyUs.body.institutions, []);
+
+  const uOnlyUnknown = await request<{ institutions: Array<{ institution_id: string }> }>('/api/institutions?author_id=U_ONLY&location=Unknown');
+  assert.equal(uOnlyUnknown.status, 200);
+  assert.deepEqual(uOnlyUnknown.body.institutions.map(i => i.institution_id), ['__unaffiliated__']);
+
+  const uOnlyPapers = await request<{ papers: Array<{ paper_id: string }> }>('/api/papers?author_id=U_ONLY&inst_id=__unaffiliated__');
+  assert.equal(uOnlyPapers.status, 200);
+  assert.deepEqual(uOnlyPapers.body.papers.map(p => p.paper_id), ['PU_ONLY']);
+
+  const uPartialInsts = await request<{ institutions: Array<{ institution_id: string }> }>('/api/institutions?author_id=U_PARTIAL');
+  assert.equal(uPartialInsts.status, 200);
+  assert.deepEqual(uPartialInsts.body.institutions.map(i => i.institution_id), ['I1', '__unaffiliated__']);
+
+  const uPartialUnaffPapers = await request<{ papers: Array<{ paper_id: string }> }>('/api/papers?author_id=U_PARTIAL&inst_id=__unaffiliated__');
+  assert.equal(uPartialUnaffPapers.status, 200);
+  assert.deepEqual(uPartialUnaffPapers.body.papers.map(p => p.paper_id), ['PU_UNAFF']);
+
+  const unaffWithoutAuthor = await request<{ papers: unknown[] }>('/api/papers?inst_id=__unaffiliated__');
+  assert.equal(unaffWithoutAuthor.status, 200);
+  assert.deepEqual(unaffWithoutAuthor.body.papers, []);
+
+  const facTotal = await request<{ faculty: Array<{ author_id: string }> }>('/api/faculty?inst_id=I_NONE_ORDER&metric_mode=total_count');
+  assert.equal(facTotal.status, 200);
+  assert.deepEqual(facTotal.body.faculty.map(f => f.author_id), ['A_ZED', 'A_ALPHA']);
+
+  const facTotalThresh = await request<{ faculty: Array<{ author_id: string }> }>(
+    '/api/faculty?inst_id=I_NONE_ORDER&metric_mode=total_count&individual_threshold=2',
+  );
+  assert.equal(facTotalThresh.status, 200);
+  assert.deepEqual(facTotalThresh.body.faculty.map(f => f.author_id), ['A_ZED']);
+
+  const facNone = await request<{ faculty: Array<{ author_id: string }> }>('/api/faculty?inst_id=I_NONE_ORDER&metric_mode=none');
+  assert.equal(facNone.status, 200);
+  assert.deepEqual(facNone.body.faculty.map(f => f.author_id), ['A_ALPHA', 'A_ZED']);
+
+  const facNoneWithThresh = await request<{ faculty: Array<{ author_id: string }> }>(
+    '/api/faculty?inst_id=I_NONE_ORDER&metric_mode=none&individual_threshold=2',
+  );
+  assert.equal(facNoneWithThresh.status, 200);
+  assert.deepEqual(facNoneWithThresh.body.faculty.map(f => f.author_id), ['A_ALPHA', 'A_ZED']);
 });

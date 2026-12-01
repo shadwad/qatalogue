@@ -116,8 +116,9 @@ export function paperFilterWhere(filters: PaperFilters, skip: 'topics' | 'platfo
   const hasUnknown = applied.locations.includes('');
   const where = addFactFilters(' WHERE 1=1', params, applied, 'f',
     placeholders => (hasUnknown
-      ? `f.paper_id IN (SELECT a.paper_id FROM author_institution_paper_facts a
-          WHERE a.location_code IN (${placeholders}) OR a.location_code IS NULL)`
+      ? `(f.paper_id IN (SELECT a.paper_id FROM author_institution_paper_facts a
+          WHERE a.location_code IN (${placeholders}) OR a.location_code IS NULL)
+          OR NOT EXISTS (SELECT 1 FROM author_institution_paper_facts a WHERE a.paper_id = f.paper_id))`
       : `f.paper_id IN (SELECT a.paper_id FROM author_institution_paper_facts a
           WHERE a.location_code IN (${placeholders}))`));
   return { where, params };

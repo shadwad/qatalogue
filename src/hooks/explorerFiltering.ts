@@ -6,11 +6,15 @@ import {
   type MetricMode,
   type SortColumn,
   type SortDirection,
+  type Taxonomy,
   type ViewMode,
 } from '../types';
 
 const alphabetical = new Intl.Collator(undefined, { sensitivity: 'base' });
 const round9 = (value: number) => Math.round(value * 1e9) / 1e9;
+
+/** Canonicalizes a topic search string consistently across UI state and the 300-char API limit. */
+export const normalizePaperQuery = (raw: string): string => raw.trim().slice(0, 300).trim();
 
 export const entryId = (entry: ExplorerEntry): string =>
   isResearcherEntry(entry) ? entry.author_id : (entry.institution_id || entry.institution_name);
@@ -70,10 +74,18 @@ export function thresholdCaps(
   return { indvMax, indvStep, instMax, instStep, avgMax, avgStep };
 }
 
+export function snapToStep(value: number, max: number, step: number): number {
+  if (!Number.isFinite(value) || value <= 0) return 0;
+  const clamped = Math.min(value, max);
+  if (!Number.isFinite(step) || step <= 0) return clamped;
+  return Math.min(max, Math.max(0, round9(Math.round(clamped / step) * step)));
+}
+
 export function filterThresholdedEntries(
   entries: readonly ExplorerEntry[],
   opts: {
     viewMode: ViewMode;
+    metricMode?: MetricMode;
     facultyMinContribution: number;
     institutionMinContribution: number;
     avgContributionMin: number;
@@ -81,6 +93,7 @@ export function filterThresholdedEntries(
 ): ExplorerEntry[] {
   return entries.filter(entry => {
     if (!entryName(entry).trim()) return false;
+    if (opts.metricMode === 'none') return true;
     const score = Number(entry.total_fractional_score ?? 0);
     const scoreR9 = round9(score);
 
@@ -137,11 +150,18 @@ export function filterAndSortEntries(
 
   const compareByName = (a: ExplorerEntry, b: ExplorerEntry) => alphabetical.compare(entryName(a), entryName(b));
   filtered.sort((a, b) => {
+    if (sortConfig.column === 'secondary') {
+      const secA = entrySecondary(a).trim();
+      const secB = entrySecondary(b).trim();
+      if (!secA && !secB) return compareByName(a, b);
+      if (!secA) return 1;
+      if (!secB) return -1;
+      const order = alphabetical.compare(secA, secB);
+      return order ? (sortConfig.direction === 'asc' ? order : -order) : compareByName(a, b);
+    }
     const order = sortConfig.column === 'score'
       ? round9(Number(a.total_fractional_score ?? 0)) - round9(Number(b.total_fractional_score ?? 0))
-      : sortConfig.column === 'secondary'
-        ? alphabetical.compare(entrySecondary(a), entrySecondary(b))
-        : compareByName(a, b);
+      : compareByName(a, b);
     return order ? (sortConfig.direction === 'asc' ? order : -order) : compareByName(a, b);
   });
 
@@ -152,4 +172,72 @@ export function selectNetworkEntries(entries: readonly ExplorerEntry[], k: numbe
   return [...entries]
     .sort((a, b) => round9(Number(b.total_fractional_score ?? 0)) - round9(Number(a.total_fractional_score ?? 0)))
     .slice(0, k);
+}
+
+/** Ordered discrete stops for the Network Size slider: `{min, min+step, ..., <= max} U {max}`. */
+export function networkKStops(min: number, max: number, step: number): number[] {
+  if (max <= min) return [max];
+  const stops: number[] = [];
+  for (let v = min; v <= max; v += step) stops.push(v);
+  if (stops[stops.length - 1] !== max) stops.push(max);
+  return stops;
+}
+
+/** Snaps a raw pointer value to the nearest valid Network Size stop. */
+export function snapNetworkK(raw: number, min: number, max: number, step: number): number {
+  const stops = networkKStops(min, max, step);
+  let best = stops[0];
+  let bestDist = Math.abs(raw - best);
+  for (let i = 1; i < stops.length; i++) {
+    const d = Math.abs(raw - stops[i]);
+    if (d < bestDist || (d === bestDist && raw > best)) {
+      best = stops[i];
+      bestDist = d;
+    }
+  }
+  return best;
+}
+
+/** Steps one discrete stop up (+1) or down (-1) along the Network Size slider. */
+export function stepNetworkK(current: number, delta: -1 | 1, min: number, max: number, step: number): number {
+  const stops = networkKStops(min, max, step);
+  let nearestIdx = 0;
+  for (let i = 1; i < stops.length; i++) {
+    if (Math.abs(stops[i] - current) < Math.abs(stops[nearestIdx] - current)) nearestIdx = i;
+  }
+  const nextIdx = Math.min(stops.length - 1, Math.max(0, nearestIdx + delta));
+  return stops[nextIdx];
+}
+
+/** Toggles a topic or subtopic selection, expanding/collapsing siblings cleanly under "Any of these". */
+export function toggleTopicSelection(
+  prev: readonly string[],
+  id: string,
+  taxonomy: Taxonomy | null,
+  match: FilterMatch,
+  maxAll?: number,
+): string[] {
+  if (prev.includes(id)) return prev.filter(t => t !== id);
+  const capBlocked = (nextLen: number) => match === 'all' && maxAll !== undefined && nextLen > maxAll;
+
+  if (!id.includes('/')) {
+    const next = [...prev.filter(t => !t.startsWith(`${id}/`)), id];
+    return capBlocked(next.length) ? [...prev] : next;
+  }
+
+  const parentId = id.split('/')[0];
+  const siblingIds = taxonomy?.topics.find(t => t.id === parentId)?.subtopics.map(s => s.id) ?? [];
+
+  if (prev.includes(parentId)) {
+    if (match === 'any' && siblingIds.length > 0) {
+      return [...prev.filter(t => t !== parentId), ...siblingIds.filter(s => s !== id)];
+    }
+    return [...prev.filter(t => t !== parentId), id];
+  }
+
+  const next = [...prev, id];
+  if (match === 'any' && siblingIds.length > 0 && siblingIds.every(s => next.includes(s))) {
+    return [...next.filter(t => !t.startsWith(`${parentId}/`)), parentId];
+  }
+  return capBlocked(next.length) ? [...prev] : next;
 }

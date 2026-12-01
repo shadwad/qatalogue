@@ -3,7 +3,10 @@ import { useQuery } from '@tanstack/react-query';
 import { useExplorerContext } from '../../context/ExplorerContext';
 import { CORRECTION_HREF } from '../../config/correctionLink';
 import { ISSUES_URL, SOURCE_URL } from '../../config/siteConfig';
+import { LOADING } from '../../lib/messages';
 import { CONTROL_FOCUS } from '../ui/Controls';
+import { LoadFailure } from '../ui/LoadFailure';
+import { Shimmer } from '../ui/Shimmer';
 import type { CorpusTopic, VenueConfig } from '../../types';
 import { ExternalLink, INFO_LINK, INFO_SECTION_TITLE, INFO_TEXT, InfoModal } from './InfoModal';
 
@@ -57,7 +60,7 @@ const CorpusList: React.FC<{ items: CorpusItem[]; label: string }> = ({ items, l
 
 export const MethodologyModal: React.FC<MethodologyModalProps> = ({ onClose }) => {
   const { yearMin, yearMax, yearsReady } = useExplorerContext();
-  const { data: corpus, isError: corpusFailed } = useQuery<Corpus>({
+  const { data: corpus, isError: corpusFailed, isFetching, refetch } = useQuery<Corpus>({
     queryKey: ['corpus'],
     queryFn: async ({ signal }) => {
       const res = await fetch('/config/corpus.json', { signal });
@@ -114,10 +117,10 @@ export const MethodologyModal: React.FC<MethodologyModalProps> = ({ onClose }) =
               />
             )}
           </div>
+        ) : corpusFailed ? (
+          <LoadFailure what="The list of venues and topics" size="inline" onRetry={() => void refetch()} retrying={isFetching} />
         ) : (
-          <p className={INFO_TEXT}>
-            {corpusFailed ? 'The list of venues and topics couldn’t be loaded.' : 'Loading the list of venues and topics…'}
-          </p>
+          <Shimmer as="div" className="w-fit font-mono text-xs uppercase tracking-wider">{LOADING.list}</Shimmer>
         )}
       </section>
 

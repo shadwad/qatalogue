@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Check, ChevronDown, ChevronRight, FileText, type LucideIcon } from 'lucide-react';
+import { MAX_COMPOUND_PARTS } from '../../../shared/filterLimits';
 import { ListFailure } from '../ui/LoadFailure';
 import type { Taxonomy } from '../../hooks/useExplorerData';
 import type { FilterMatch } from '../../hooks/useExplorerData';
@@ -75,28 +76,30 @@ interface RowProps {
   count?: number;
   checked: boolean;
   partial?: boolean;
+  disabled?: boolean;
   indent?: boolean;
   onToggle: (id: string) => void;
 }
 
-const Row: React.FC<RowProps> = ({ id, label, hint, count, checked, partial, indent, onToggle }) => (
+const Row: React.FC<RowProps> = ({ id, label, hint, count, checked, partial, disabled, indent, onToggle }) => (
   <Tooltip contents content={hint}>
   <label
-    className={`flex items-start gap-3 cursor-pointer group text-xs leading-snug py-2 rounded-md transition-colors ease-[var(--ease-spring)] press-scale-sm min-w-0 flex-1 ${
+    className={`flex items-start gap-3 ${disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer press-scale-sm'} group text-xs leading-snug py-2 rounded-md transition-colors ease-[var(--ease-spring)] min-w-0 flex-1 ${
       indent ? 'pl-3 pr-2' : 'px-2'
-    } ${checked ? 'bg-primary/10' : 'hover:bg-on-surface/5'} ${count === 0 && !checked ? 'opacity-50' : ''}`}
+    } ${checked ? 'bg-primary/10' : disabled ? '' : 'hover:bg-on-surface/5'} ${!disabled && count === 0 && !checked ? 'opacity-50' : ''}`}
   >
     <input
       type="checkbox"
       className="peer sr-only"
       checked={checked}
+      disabled={disabled}
       ref={el => { if (el) el.indeterminate = Boolean(partial && !checked); }}
       aria-checked={partial && !checked ? 'mixed' : checked}
       onChange={() => onToggle(id)}
       aria-description={hint || undefined}
     />
     <Checkbox checked={checked} partial={partial} />
-    <span className={`flex-1 min-w-0 break-words ${checked ? 'text-primary font-bold' : 'text-on-surface-variant group-hover:text-on-surface'}`}>
+    <span className={`flex-1 min-w-0 break-words ${checked ? 'text-primary font-bold' : disabled ? 'text-on-surface-variant' : 'text-on-surface-variant group-hover:text-on-surface'}`}>
       {label}
     </span>
     <FilterCount count={count} />
@@ -105,21 +108,36 @@ const Row: React.FC<RowProps> = ({ id, label, hint, count, checked, partial, ind
 );
 
 /** With two or more selected: must a paper have any of them, or all of them? */
-const MatchSwitch: React.FC<{ noun: string; value: FilterMatch; onChange: (value: FilterMatch) => void }> = ({ noun, value, onChange }) => (
+const MatchSwitch: React.FC<{
+  noun: string;
+  value: FilterMatch;
+  onChange: (value: FilterMatch) => void;
+  allDisabled?: boolean;
+  allDisabledHint?: string;
+}> = ({ noun, value, onChange, allDisabled, allDisabledHint }) => (
   <div className="mb-2 flex items-center justify-between gap-2 text-xs text-on-surface-variant">
     <span>Papers in</span>
     <div className="flex gap-0.5 rounded-full border border-outline bg-surface p-0.5 shadow-interactive" role="group" aria-label={`Papers matching ${noun}`}>
-      {(['any', 'all'] as const).map(option => (
-        <button
-          key={option}
-          type="button"
-          onClick={() => onChange(option)}
-          aria-pressed={value === option}
-          className={`${CONTROL_FOCUS} rounded-full px-2.5 py-0.5 leading-snug transition-all duration-300 ease-[var(--ease-spring)] press-scale ${value === option ? 'bg-on-surface/10 font-semibold text-on-surface' : 'bg-transparent text-on-surface-variant hover:bg-on-surface/5'}`}
-        >
-          {option === 'any' ? 'Any of these' : 'All of these'}
-        </button>
-      ))}
+      {(['any', 'all'] as const).map(option => {
+        const disabled = option === 'all' && Boolean(allDisabled);
+        const button = (
+          <button
+            key={option}
+            type="button"
+            disabled={disabled}
+            onClick={() => onChange(option)}
+            aria-pressed={value === option}
+            className={`${CONTROL_FOCUS} rounded-full px-2.5 py-0.5 leading-snug transition-all duration-300 ease-[var(--ease-spring)] ${
+              disabled
+                ? 'cursor-not-allowed bg-transparent text-on-surface-variant/50'
+                : `cursor-pointer press-scale ${value === option ? 'bg-on-surface/10 font-semibold text-on-surface' : 'bg-transparent text-on-surface-variant hover:bg-on-surface/5'}`
+            }`}
+          >
+            {option === 'any' ? 'Any of these' : 'All of these'}
+          </button>
+        );
+        return disabled && allDisabledHint ? <Tooltip key={option} contents content={allDisabledHint}>{button}</Tooltip> : button;
+      })}
     </div>
   </div>
 );
@@ -173,6 +191,9 @@ export const TopicTree: React.FC<TopicTreeProps> = ({ taxonomy, loading, selecte
     });
   };
 
+  const tooManyForAll = selected.length > MAX_COMPOUND_PARTS;
+  const atAllLimit = match === 'all' && selected.length >= MAX_COMPOUND_PARTS;
+
   return (
     <div className="shrink-0">
       <div className="flex justify-between items-center mb-3">
@@ -196,7 +217,20 @@ export const TopicTree: React.FC<TopicTreeProps> = ({ taxonomy, loading, selecte
       </div>
       {isExpanded && (
         <>
-          {selected.length >= 2 && <MatchSwitch noun="topics" value={match} onChange={onMatchChange} />}
+          {selected.length >= 2 && (
+            <MatchSwitch
+              noun="topics"
+              value={match}
+              onChange={onMatchChange}
+              allDisabled={tooManyForAll}
+              allDisabledHint={`Select at most ${MAX_COMPOUND_PARTS} topics to match all of them`}
+            />
+          )}
+          {atAllLimit && (
+            <p className="mb-2 px-1 text-[11px] leading-snug text-on-surface-variant">
+              At most {MAX_COMPOUND_PARTS} topics can be combined with All of these.
+            </p>
+          )}
           <SearchField value={query} onChange={setQuery} placeholder="Find a topic" label="Find a topic" clearLabel="Clear topic search" />
           <div className={`${FILTER_LIST_CLASS} gap-0.5`}>
             {loading && <ListLoading />}
@@ -207,6 +241,7 @@ export const TopicTree: React.FC<TopicTreeProps> = ({ taxonomy, loading, selecte
             {visible.map(({ T, subs }) => {
               const expanded = q ? !toggledInSearch.has(T.id) : open.has(T.id);
               const someSub = T.subtopics.some(S => sel.has(S.id));
+              const parentDisabled = atAllLimit && !sel.has(T.id) && !someSub;
               return (
                 <div key={T.id} className="flex flex-col">
                   <div className="flex items-start">
@@ -222,14 +257,16 @@ export const TopicTree: React.FC<TopicTreeProps> = ({ taxonomy, loading, selecte
                       </button>
                     </Tooltip>
                     <Row id={T.id} label={T.name} hint={T.definition} count={counts?.topics[T.id] ?? (counts ? 0 : undefined)}
-                      checked={sel.has(T.id)} partial={!sel.has(T.id) && someSub} onToggle={onToggle} />
+                      checked={sel.has(T.id)} partial={!sel.has(T.id) && someSub} disabled={parentDisabled} onToggle={onToggle} />
                   </div>
                   {expanded && (
                     <div className="ml-5 border-l border-outline/70 flex flex-col gap-0.5 my-0.5">
                       {subs.map(S => (
                         <Row key={S.id} id={S.id} label={S.name} hint={S.definition} indent
                           count={counts?.topics[S.id] ?? (counts ? 0 : undefined)}
-                          checked={sel.has(S.id) || sel.has(T.id)} onToggle={onToggle} />
+                          checked={sel.has(S.id) || sel.has(T.id)}
+                          disabled={atAllLimit && !sel.has(S.id) && !sel.has(T.id)}
+                          onToggle={onToggle} />
                       ))}
                     </div>
                   )}

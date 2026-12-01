@@ -44,13 +44,31 @@ export function filterSummary(filters: {
 }
 
 function wrap(ctx: CanvasRenderingContext2D, text: string, width: number) {
+  const limit = Math.max(1, width);
   const lines: string[] = [];
   let line = '';
+  const pushWord = (word: string) => {
+    if (ctx.measureText(word).width <= limit) {
+      line = word;
+      return;
+    }
+    let chunk = '';
+    for (const ch of word) {
+      const next = chunk + ch;
+      if (chunk && ctx.measureText(next).width > limit) {
+        lines.push(chunk);
+        chunk = ch;
+      } else chunk = next;
+    }
+    line = chunk;
+  };
   for (const word of text.split(' ')) {
     const next = line ? `${line} ${word}` : word;
-    if (line && ctx.measureText(next).width > width) {
+    if (line && ctx.measureText(next).width > limit) {
       lines.push(line);
-      line = word;
+      pushWord(word);
+    } else if (!line && ctx.measureText(next).width > limit) {
+      pushWord(word);
     } else line = next;
   }
   if (line) lines.push(line);
@@ -100,14 +118,19 @@ export async function saveImage(image: HTMLCanvasElement, { scale, margin = 0, c
   ctx.font = LOGO_FONT;
   const wordWidth = ctx.measureText('QATALOGUE').width;
   const logoWidth = (mark ? LOGO_MARK + LOGO_GAP : 0) + wordWidth;
-  // The caption wraps short of the logo, which keeps the strip's right end.
-  const textWidth = width - 32 - logoWidth - 16;
+  // The caption wraps short of the logo, or stacks above it on very narrow exports.
+  const inlineTextWidth = width - 32 - logoWidth - 16;
+  const stackLogo = inlineTextWidth < 120;
+  const textWidth = Math.max(80, stackLogo ? width - 32 : inlineTextWidth);
   ctx.font = HEADLINE_FONT;
   const headline = wrap(ctx, caption.headline, textWidth);
   ctx.font = DETAIL_FONT;
   const detail = wrap(ctx, caption.detail, textWidth);
   const detailTop = 10 + headline.length * 18;
-  const footer = Math.max(detailTop + detail.length * 15 + 5, LOGO_MARK + 20);
+  const textBottom = detailTop + detail.length * 15;
+  const footer = stackLogo
+    ? textBottom + 10 + LOGO_MARK + 10
+    : Math.max(textBottom + 5, LOGO_MARK + 20);
   const imageHeight = image.height / scale + margin * 2;
 
   out.width = Math.round(width * scale);

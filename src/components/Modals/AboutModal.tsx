@@ -1,8 +1,9 @@
-import React, { lazy, Suspense, useState } from 'react';
+import React, { lazy, useState } from 'react';
 import { ChevronRight, ExternalLink as ExternalIcon, Mail, Scale, type LucideIcon } from 'lucide-react';
 import { CONTROL_FOCUS } from '../ui/Controls';
 import { Github } from '../../lib/icons';
 import { InfoModal } from './InfoModal';
+import { ModalBoundary } from './ModalBoundary';
 import { aoeTimestamp } from '../Explorer/SiteFooter';
 import { mailto } from '../../config/correctionLink';
 import { PROJECT } from '../../config/projectCredit';
@@ -48,14 +49,14 @@ export const AboutModal: React.FC<{
       <dl className="m-0 grid grid-cols-[auto_1fr] items-baseline gap-x-6 gap-y-3">
         <dt className={TERM}>Created by</dt>
         <dd className="m-0 text-sm text-on-surface">
-          <a href={PROJECT.creatorUrl} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline underline-offset-2">{PROJECT.creator}</a>
+          <a href={PROJECT.creatorUrl} target="_blank" rel="noopener noreferrer" className={`${CONTROL_FOCUS} rounded-sm text-primary hover:underline underline-offset-2`}>{PROJECT.creator}</a>
         </dd>
         {config.author && config.author.name !== PROJECT.creator && (
           <>
             <dt className={TERM}>Published by</dt>
             <dd className="m-0 text-sm text-on-surface">
               {config.author.url
-                ? <a href={config.author.url} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline underline-offset-2">{config.author.name}</a>
+                ? <a href={config.author.url} target="_blank" rel="noopener noreferrer" className={`${CONTROL_FOCUS} rounded-sm text-primary hover:underline underline-offset-2`}>{config.author.name}</a>
                 : config.author.name}
             </dd>
           </>
@@ -102,10 +103,12 @@ export const AboutModal: React.FC<{
 
       {config.author && <p className="m-0 text-xs text-on-surface-variant">© {config.copyrightYear ? `${config.copyrightYear} ` : ''}{config.author.name}</p>}
 
-      <Suspense fallback={null}>
-        {open === 'license' && <LicenseModal onClose={close} />}
-        {activeModal && <activeModal.Component onClose={close} />}
-      </Suspense>
+      {(open === 'license' || activeModal) && (
+        <ModalBoundary key={open} title={open === 'license' ? 'License' : activeModal!.label} onClose={close}>
+          {open === 'license' && <LicenseModal onClose={close} />}
+          {activeModal && <activeModal.Component onClose={close} />}
+        </ModalBoundary>
+      )}
     </InfoModal>
   );
 };
