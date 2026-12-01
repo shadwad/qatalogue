@@ -3,8 +3,9 @@ import { gridIntensity, HeatGrid, HeatLegend } from './HeatGrid';
 import { DataTable } from './DataTable';
 import { EmptyState } from '../ui/EmptyState';
 import { CONTROL_FOCUS } from '../ui/Controls';
+import { Tooltip } from '../ui/Tooltip';
 import type { AxisItem } from './useCrosstab';
-import { horizontalTicks, panelLayout } from './plotLayout';
+import { horizontalTicks, panelLayout, yAxisTicks } from './plotLayout';
 import { useAxisLabelMetrics } from './useAxisLabelMetrics';
 
 interface Props {
@@ -59,6 +60,9 @@ export function ChartPlots({ spec, data, rows, columns, width, partialYear, tabl
   const maxValue = (m: Metric) => Math.max(0, ...rows.flatMap(r => includedColumns(r.id).map(c => value(r.id, c.id, m) ?? 0)));
   const maximum = maxValue(metric);
 
+  const hasValues = rows.some(r => columns.some(c => plottable(r.id, c.id)));
+  if (!hasValues) return <EmptyState size="inline">This measure has no values for these papers.</EmptyState>;
+
   if (table) {
     const headers = [rowLabel, ...(showCoverage ? ['Platform coverage'] : []), ...(split ? [colLabel] : []), ...(form === 'scatter' ? [MEASURES[xMetric]] : []), metricLabel];
     return <DataTable caption={`${metricLabel} by ${rowLabel.toLowerCase()}`}
@@ -73,9 +77,6 @@ export function ChartPlots({ spec, data, rows, columns, width, partialYear, tabl
         ];
       }))} />;
   }
-
-  const hasValues = rows.some(r => columns.some(c => plottable(r.id, c.id)));
-  if (!hasValues) return <EmptyState size="inline">This measure has no values for these papers.</EmptyState>;
 
   if (form === 'heatmap') {
     const counts = metric === 'papers';
@@ -97,7 +98,7 @@ export function ChartPlots({ spec, data, rows, columns, width, partialYear, tabl
   if (form === 'bar' || form === 'dot' || form === 'stack') {
     const stack = form === 'stack';
     const stackMax = stack ? Math.max(0, ...rows.map(r => columns.reduce((sum, c) => sum + (value(r.id, c.id) ?? 0), 0))) : 0;
-    const scale = isShare(metric) ? 1 : (stack ? stackMax : maximum);
+    const scale = stack ? (metric === 'rowShare' ? 1 : stackMax) : (isShare(metric) ? 1 : maximum);
     return <>{legend}<div className={`chart-rows max-h-[600px] gap-y-2 overflow-auto pr-1 ${stack ? 'chart-rows-stack' : ''}`}>
       {rows.map(r => (
         <div key={r.id} className="chart-row text-xs">
@@ -137,7 +138,8 @@ export function ChartPlots({ spec, data, rows, columns, width, partialYear, tabl
   const tickWidths = xLabels.map(measureTick);
   const peaks = panels.map(series => spec.panels === 'independent' && form === 'line'
     ? Math.max(0, ...rows.map(r => value(r.id, series[0].id) ?? 0)) : maximum);
-  const yLabelWidth = Math.max(0, ...peaks.flatMap(peak => fractions.map(f => measureTick(display(peak * f, metric)))));
+  const panelTicks = peaks.map(peak => yAxisTicks(peak, metric));
+  const yLabelWidth = Math.max(0, ...panelTicks.flatMap(ticks => ticks.map(v => measureTick(display(v, metric)))));
   const left = Math.ceil(Math.max(yLabelWidth + 7, (tickWidths[0] ?? 0) / 2 + 2));
   const rightInset = Math.ceil(Math.max(6, (tickWidths.at(-1) ?? 0) / 2 + 2));
 
@@ -146,7 +148,7 @@ export function ChartPlots({ spec, data, rows, columns, width, partialYear, tabl
     const histogram = form === 'histogram';
     const chartWidth = Math.max(panelWidth, left + rightInset + (histogram ? rows.length * 2 : 1));
     const height = facet ? 150 : Math.min(265, Math.max(180, Math.round(panelWidth / 2)));
-    const right = chartWidth - rightInset, top = 24, bottom = height - 36;
+    const right = chartWidth - rightInset, top = 10, bottom = height - 36;
     const domainMax = peaks[index];
     const y = (v: number) => bottom - (v / (domainMax || 1)) * (bottom - top);
     const x = (v: number) => left + (v / (xMaximum || 1)) * (right - left);
@@ -158,11 +160,13 @@ export function ChartPlots({ spec, data, rows, columns, width, partialYear, tabl
       {facet && <p className="self-end text-xs font-semibold [overflow-wrap:anywhere]">{series[0].label}</p>}
       <div className="overflow-x-auto">
         <svg width={chartWidth} height={height} role="group" aria-label={plotLabel} className="block font-mono text-[10px] text-on-surface-variant">
-          <text x={left} y={12} fill="currentColor">{metricLabel}</text>
-          {fractions.map(f => <g key={f}>
-            <line x1={left} x2={right} y1={bottom - f * (bottom - top)} y2={bottom - f * (bottom - top)} stroke="var(--outline)" />
-            <text x={left - 5} y={bottom - f * (bottom - top) + 3} textAnchor="end" fill="currentColor">{display(domainMax * f, metric)}</text>
-          </g>)}
+          {panelTicks[index].map(tick => {
+            const ty = y(tick);
+            return <g key={tick}>
+              <line x1={left} x2={right} y1={ty} y2={ty} stroke="var(--outline)" />
+              <text x={left - 5} y={ty + 3} textAnchor="end" fill="currentColor">{display(tick, metric)}</text>
+            </g>;
+          })}
           {horizontalTicks(tickWidths, tickX).map(i => <text key={i} x={tickX(i)} y={bottom + 14} textAnchor="middle" fill="currentColor">{xLabels[i]}</text>)}
           <text x={(left + right) / 2} y={height - 6} textAnchor="middle" fill="currentColor">{scatter ? MEASURES[xMetric] : rowLabel}</text>
           {series.map(c => {
@@ -180,13 +184,17 @@ export function ChartPlots({ spec, data, rows, columns, width, partialYear, tabl
               const select = activate(r.id, c.id);
               return <g key={r.id}>
                 {form === 'line' && start && <line x1={start.x} y1={start.y} x2={cx} y2={cy} stroke={stroke} strokeWidth="2" strokeDasharray={partial ? '4 3' : undefined} />}
-                <g role={select ? 'button' : 'img'} tabIndex={select ? 0 : undefined} aria-label={tooltip} onClick={select}
-                  onKeyDown={select ? event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); select(); } } : undefined}
-                  className={select ? 'cursor-pointer' : undefined}>
-                  <title>{tooltip}</title>
-                  {histogram ? <rect x={cx - binWidth / 2} width={binWidth >= 4 ? binWidth - 1 : binWidth} y={cy} height={bottom - cy} fill={stroke} />
-                    : <circle cx={cx} cy={cy} r={scatter ? 4 : 3} stroke={stroke} fill={partial ? 'var(--surface)' : stroke} />}
-                </g>
+                <Tooltip as="g" content={tooltip}>
+                  <g role={select ? 'button' : 'img'} tabIndex={select ? 0 : undefined} aria-label={tooltip} onClick={select}
+                    onKeyDown={select ? event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); select(); } } : undefined}
+                    className={select ? 'cursor-pointer' : undefined}>
+                    {histogram ? <rect x={cx - binWidth / 2} width={binWidth >= 4 ? binWidth - 1 : binWidth} y={cy} height={bottom - cy} fill={stroke} />
+                      : <>
+                          <circle cx={cx} cy={cy} r={12} fill="transparent" />
+                          <circle cx={cx} cy={cy} r={scatter ? 4 : 3} stroke={stroke} fill={partial ? 'var(--surface)' : stroke} />
+                        </>}
+                  </g>
+                </Tooltip>
               </g>;
             })}</g>;
           })}
@@ -194,5 +202,9 @@ export function ChartPlots({ spec, data, rows, columns, width, partialYear, tabl
       </div>
     </div>;
   }
-  return <>{!facet && legend}<div className="grid gap-4" style={{ gridTemplateColumns: `repeat(${across}, minmax(0,1fr))` }}>{panels.map(plot)}</div></>;
+  return <>
+    {!facet && legend}
+    <p className="mb-1.5 font-mono text-[11px] text-on-surface-variant">{metricLabel}</p>
+    <div className="grid gap-4" style={{ gridTemplateColumns: `repeat(${across}, minmax(0,1fr))` }}>{panels.map(plot)}</div>
+  </>;
 }

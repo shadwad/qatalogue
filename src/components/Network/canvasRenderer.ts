@@ -38,6 +38,11 @@ export interface DrawNetworkCanvasParams {
   searchMatch: ReadonlySet<string>;
 }
 
+/** Canonical endpoint order so curved Map arcs orient identically from either endpoint. */
+export function canonicalEdgeEndpoints<T extends { id: string }>(s: T, d: T): [T, T] {
+  return s.id <= d.id ? [s, d] : [d, s];
+}
+
 /** Draws all layers (map basemap, community hulls, edges, nodes, priority labels) onto the 2D canvas. */
 export function drawNetworkCanvas({
   ctx,
@@ -152,23 +157,26 @@ export function drawNetworkCanvas({
 
   // 2. Edges — straight in Force, gently curved in Map so long-distance ties read as arcs.
   const segment = (s: SimNode, d: SimNode) => {
+    const [a, b] = mapMode ? canonicalEdgeEndpoints(s, d) : [s, d];
     ctx.beginPath();
-    ctx.moveTo(s.x!, s.y!);
+    ctx.moveTo(a.x!, a.y!);
     if (mapMode) {
-      const mx = (s.x! + d.x!) / 2, my = (s.y! + d.y!) / 2;
-      const dx = d.x! - s.x!, dy = d.y! - s.y!;
-      ctx.quadraticCurveTo(mx - dy * 0.18, my + dx * 0.18, d.x!, d.y!);
+      const mx = (a.x! + b.x!) / 2, my = (a.y! + b.y!) / 2;
+      const dx = b.x! - a.x!, dy = b.y! - a.y!;
+      ctx.quadraticCurveTo(mx - dy * 0.18, my + dx * 0.18, b.x!, b.y!);
     } else {
-      ctx.lineTo(d.x!, d.y!);
+      ctx.lineTo(b.x!, b.y!);
     }
     ctx.stroke();
   };
   ctx.lineCap = 'round';
+  const drawnHoodNeighbours = new Set<string>();
   for (const l of links) {
     const s = l.source as SimNode, d = l.target as SimNode;
     if (s.x === undefined || d.x === undefined) continue;
     if (mapMode && (s.unplaced || d.unplaced)) continue;
     const inHood = hoodSet && (s.id === hovered || d.id === hovered);
+    if (inHood && hovered) drawnHoodNeighbours.add(s.id === hovered ? d.id : s.id);
     let alpha: number;
     if (hoodSet) alpha = inHood ? 0.85 : 0.02;
     else if (mapMode) alpha = visible(s.id) && visible(d.id) ? 0.04 + 0.22 * l.w : 0.02;
@@ -190,6 +198,7 @@ export function drawNetworkCanvas({
       ctx.strokeStyle = colours.primary;
       ctx.lineWidth = 0.8 / t.k;
       for (const other of analysis.neighbours.get(hovered)!.keys()) {
+        if (drawnHoodNeighbours.has(other)) continue;
         const on = nodesMap.get(other);
         if (!on || on.x === undefined || (mapMode && on.unplaced)) continue;
         segment(hn, on);

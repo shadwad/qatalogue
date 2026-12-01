@@ -1,5 +1,5 @@
 import type React from 'react';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { entryId } from '../../hooks/useExplorerData';
 import type { ExplorerEntry, SearchScope, ViewMode } from '../../types';
@@ -31,6 +31,8 @@ interface ResultsListProps {
   topicFilter: string[];
   platformFilter: string[];
   selectedVenues: string[];
+  selectedLocations: string[];
+  scrollResetKey: string;
   pendingScrollId: string | null;
   onScrolledToPending: () => void;
 }
@@ -58,6 +60,8 @@ export function ResultsList({
   topicFilter,
   platformFilter,
   selectedVenues,
+  selectedLocations,
+  scrollResetKey,
   pendingScrollId,
   onScrolledToPending,
 }: ResultsListProps) {
@@ -74,6 +78,14 @@ export function ResultsList({
     },
     overscan: 10,
   });
+
+  const prevScrollResetKeyRef = useRef(scrollResetKey);
+  useEffect(() => {
+    if (scrollResetKey === prevScrollResetKeyRef.current) return;
+    prevScrollResetKeyRef.current = scrollResetKey;
+    if (!enabled || pendingScrollId || !scrollRef.current) return;
+    scrollRef.current.scrollTop = 0;
+  }, [scrollResetKey, enabled, pendingScrollId, scrollRef]);
 
   useEffect(() => {
     if (!pendingScrollId || !enabled || loading) return;
@@ -102,7 +114,7 @@ export function ResultsList({
       <div className="p-10 lg:p-16 flex flex-col items-center gap-4">
         <EmptyState>
           {paperQuery
-            ? `No papers match “${paperQuery}” under these filters.`
+            ? `No ${viewMode === 'institution' ? 'institutions' : 'researchers'} match “${paperQuery}” under these filters.`
             : `No ${viewMode === 'institution' ? 'institutions' : 'researchers'} match these filters.`}
         </EmptyState>
         {searchScope === 'names' && searchQuery.trim().length >= 2 && (
@@ -114,6 +126,7 @@ export function ResultsList({
             topics={topicFilter}
             platforms={platformFilter}
             venues={selectedVenues}
+            locations={selectedLocations}
             noun={viewMode === 'institution' ? 'institutions' : 'researchers'}
             onSwitch={() => setSearchScope('papers')}
           />

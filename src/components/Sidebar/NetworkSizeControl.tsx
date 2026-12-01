@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { SLIDER_NAME_CLASS, SLIDER_VALUE_CLASS, SliderFrame, SliderInput } from './RangeSlider';
 import { ResetButton, SectionSymbols } from './ResetButton';
 import { CONTROL_FOCUS } from '../ui/Controls';
 import { Tooltip } from '../ui/Tooltip';
+import { snapNetworkK, stepNetworkK } from '../../hooks/explorerFiltering';
 import { NETWORK_K_MIN, NETWORK_K_STEP, type ViewMode } from '../../hooks/useExplorerData';
 
 interface NetworkSizeControlProps {
@@ -18,17 +19,32 @@ interface NetworkSizeControlProps {
 /** Network size slider: shows the cut-off explicitly and only refetches when the thumb is released. */
 export const NetworkSizeControl: React.FC<NetworkSizeControlProps> = ({ viewMode, value, max, total, onCommit, defaultK }) => {
   const [draft, setDraft] = useState(value);
+  const draftRef = useRef(value);
   const [isExpanded, setIsExpanded] = useState(true);
-  useEffect(() => setDraft(value), [value]);
+  useEffect(() => {
+    draftRef.current = value;
+    setDraft(value);
+  }, [value]);
+
+  const updateDraft = (next: number) => {
+    draftRef.current = next;
+    setDraft(next);
+  };
 
   const noun = viewMode === 'institution' ? 'institutions' : 'researchers';
-  const snapK = (raw: number) => {
-    if (raw >= max - Math.floor(NETWORK_K_STEP / 2)) return max;
-    const snapped = NETWORK_K_MIN + Math.round((raw - NETWORK_K_MIN) / NETWORK_K_STEP) * NETWORK_K_STEP;
-    return Math.min(max, Math.max(NETWORK_K_MIN, snapped));
-  };
-  const commit = () => { if (draft !== value) onCommit(draft); };
+  const commit = () => { if (draftRef.current !== value) onCommit(draftRef.current); };
   const showsAll = total <= NETWORK_K_MIN;
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    let next: number | null = null;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowUp') next = stepNetworkK(draftRef.current, 1, NETWORK_K_MIN, max, NETWORK_K_STEP);
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') next = stepNetworkK(draftRef.current, -1, NETWORK_K_MIN, max, NETWORK_K_STEP);
+    else if (e.key === 'Home') next = NETWORK_K_MIN;
+    else if (e.key === 'End') next = max;
+    if (next === null) return;
+    e.preventDefault();
+    updateDraft(next);
+  };
 
   return (
     <div className="shrink-0">
@@ -69,7 +85,8 @@ export const NetworkSizeControl: React.FC<NetworkSizeControlProps> = ({ viewMode
               step={1}
               value={draft}
               aria-label={`Number of ${noun} in the network`}
-              onChange={e => setDraft(snapK(parseInt(e.target.value, 10)))}
+              onChange={e => updateDraft(snapNetworkK(parseInt(e.target.value, 10), NETWORK_K_MIN, max, NETWORK_K_STEP))}
+              onKeyDown={handleKeyDown}
               onPointerUp={commit}
               onKeyUp={commit}
               onBlur={commit}

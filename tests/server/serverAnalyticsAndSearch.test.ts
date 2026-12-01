@@ -64,7 +64,11 @@ with get_staging_connection() as conn:
             "INSERT INTO papers (paper_id, title, year, venue_id, venue_name, total_authors) VALUES (?, ?, ?, ?, 'PRX Quantum', 1)",
             (pid, title, yr, test_credit.VENUE),
         )
-        conn.execute("INSERT INTO authorships (paper_id, author_id, openalex_author_id, openalex_institution_id) VALUES (?, 'A', 'A', 'I1')", (pid,))
+        # Leave P_BG_60 unaffiliated so Location=Unknown unaffiliated paper handling is exercised in tests.
+        conn.execute(
+            "INSERT INTO authorships (paper_id, author_id, openalex_author_id, openalex_institution_id) VALUES (?, 'A', 'A', ?)",
+            (pid, None if pid == "P_BG_60" else "I1"),
+        )
         conn.execute("INSERT INTO paper_classes VALUES (?, 'research', 1, '')", (pid,))
         conn.execute("INSERT INTO paper_text (paper_id, abstract_openalex) VALUES (?, ?)", (pid, abst))
 
@@ -204,11 +208,62 @@ test('paperSearch uses worker_threads + SharedArrayBuffer, z-score gating, block
     // Background papers have low z-score despite matching allWords -> rejected by z-score gate.
     assert.equal(byId.has('P_BG_01'), false);
 
+    // Stopword-bearing exact phrase preserves "of" so P1 matches via phrase instead of stripping stopwords.
+    const stopPhrase = await paperSearch.analyse('topological braiding of Majorana');
+    assert.ok(stopPhrase.matches.some(m => paperSearch.paperAt(m.row, stopPhrase)?.paper_id === 'P1'));
+
+    // Concurrent calls for the same query coalesce to a single embedder invocation.
+    let embedCalls = 0;
+    paperSearch._setQueryEmbedderForTests(async () => {
+      embedCalls += 1;
+      await new Promise(resolve => setTimeout(resolve, 15));
+      return qVec;
+    });
+    const [conc1, conc2, conc3] = await Promise.all([
+      paperSearch.analyse('concurrent probe'),
+      paperSearch.analyse('concurrent probe'),
+      paperSearch.analyse('concurrent probe'),
+    ]);
+    assert.equal(embedCalls, 1);
+    assert.deepEqual(conc2.matches, conc1.matches);
+    assert.deepEqual(conc3.matches, conc1.matches);
+
+    // Low raw cosine (< 0.66 meaningRawFloor) is rejected even when zBest >= 3.5.
+    const lowVec = Float32Array.from(qVec, x => x * 0.58);
+    paperSearch._setQueryEmbedderForTests(async () => lowVec);
+    const lowDense = await paperSearch.analyse('zzxxqq nonexistent');
+    assert.deepEqual(lowDense.matches, []);
+
     // Offline fallback (qv = null): meaning must always be false even for lexical matches.
     paperSearch._setQueryEmbedderForTests(async () => null);
     const offline = await paperSearch.analyse('topological braiding');
     assert.ok(offline.matches.length > 0);
     assert.ok(offline.matches.every(m => m.meaning === false), 'offline search must never label matches meaning=true');
+
+    // /api/search/papers supports location filters identically to /api/topics/counts and sets no-cache on short queries.
+    const shortRes = await getJson<{ results: unknown[] }>('/api/search/papers?q=a');
+    assert.equal(shortRes.status, 200);
+    assert.equal(shortRes.headers.get('cache-control'), 'no-cache');
+    assert.deepEqual(shortRes.body.results, []);
+
+    const locUnknownSearch = await getJson<{ total: number; results: Array<{ paper_id: string }> }>(
+      '/api/search/papers?q=Background+Paper+60&location=Unknown',
+    );
+    const locUnknownCounts = await getJson<{ total: number }>(
+      '/api/topics/counts?paper_query=Background+Paper+60&location=Unknown',
+    );
+    assert.equal(locUnknownSearch.status, 200);
+    assert.equal(locUnknownCounts.status, 200);
+    assert.equal(locUnknownSearch.body.total, 1);
+    assert.equal(locUnknownCounts.body.total, 1);
+    assert.deepEqual(locUnknownSearch.body.results.map(r => r.paper_id), ['P_BG_60']);
+
+    const locUsSearch = await getJson<{ total: number; results: unknown[] }>(
+      '/api/search/papers?q=Background+Paper+60&location=US',
+    );
+    assert.equal(locUsSearch.status, 200);
+    assert.equal(locUsSearch.body.total, 0);
+    assert.deepEqual(locUsSearch.body.results, []);
   } finally {
     paperSearch._setQueryEmbedderForTests(null);
   }
@@ -230,6 +285,7 @@ test('bitset engine matches SQLite paperFilterWhere identically across compound,
     { location: 'US' },
     { location: 'DE,FR' },
     { location: 'Unknown' },
+    { location: 'DE,Unknown' },
     { topic: 't1', location: 'DE', start_year: '2024' },
   ];
 
@@ -242,6 +298,11 @@ test('bitset engine matches SQLite paperFilterWhere identically across compound,
 
     const facets = computeFacetCounts(f, true);
     assert.equal(facets.total, sqlIds.length, `facet total mismatch for ${JSON.stringify(q)}`);
+    if (q.location === 'Unknown') {
+      assert.deepEqual(sqlIds, ['P_BG_60']);
+      assert.equal(facets.locations?.Unknown, 1);
+      assert.equal(facets.regions?.Global, 1);
+    }
 
     const baseTopic = paperFilterWhere(f, 'topics');
     const sqlYearTotals = Object.fromEntries(
@@ -327,6 +388,53 @@ test('network.ts applies exact paper-conserving weights and chartSummary guards 
   assert.ok(Math.abs((byInst.get('I2->I4') ?? 0) - 0.4) < 1e-9);
   assert.ok(Math.abs((byInst.get('I1->I4') ?? 0) - 0.2) < 1e-9);
 
+  // Institution network respects individual_threshold and metric_mode (and excludes placeholder authors).
+  const fullInstNet = await getJson<{ edges: Array<{ source: string; target: string; papers: number; weight: number }> }>('/api/network', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ view: 'institution', ids: ['I1', 'I2', 'I4'] }),
+  });
+  assert.equal(fullInstNet.body.edges.find(e => e.source === 'I1' && e.target === 'I4')?.papers, 2);
+
+  const indv1Net = await getJson<{ edges: Array<{ source: string; target: string; papers: number; weight: number }> }>('/api/network', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ view: 'institution', ids: ['I1', 'I2', 'I4'], metric_mode: 'total_count', individual_threshold: 1 }),
+  });
+  assert.equal(indv1Net.status, 200);
+  assert.equal(indv1Net.body.edges.find(e => e.source === 'I1' && e.target === 'I4')?.papers, 1);
+
+  const indv2Net = await getJson<{ edges: Array<{ source: string; target: string; papers: number; weight: number }> }>('/api/network', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ view: 'institution', ids: ['I1', 'I2', 'I4'], metric_mode: 'total_count', individual_threshold: 2 }),
+  });
+  assert.equal(indv2Net.status, 200);
+  assert.deepEqual(indv2Net.body.edges, []);
+
+  const indvAdjNet = await getJson<{ edges: Array<{ source: string; target: string; papers: number; weight: number }> }>('/api/network', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ view: 'institution', ids: ['I1', 'I2', 'I4'], metric_mode: 'adj_frac_count', individual_threshold: 0.5 }),
+  });
+  assert.equal(indvAdjNet.status, 200);
+  assert.equal(indvAdjNet.body.edges.length, 1);
+  assert.equal(indvAdjNet.body.edges[0].source, 'I1');
+  assert.equal(indvAdjNet.body.edges[0].target, 'I2');
+  assert.equal(indvAdjNet.body.edges[0].papers, 1);
+  assert.ok(Math.abs(indvAdjNet.body.edges[0].weight - 0.4) < 1e-9);
+
+  assert.equal((await getJson('/api/network', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ view: 'institution', ids: ['I1'], individual_threshold: -1 }),
+  })).status, 400);
+  assert.equal((await getJson('/api/network', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ view: 'institution', ids: ['I1'], metric_mode: 'bogus' }),
+  })).status, 400);
+
   // chartSummary: n = 0 must not generate "-4" bin; rows=[] must not inflate colTotals; Welford/IQR exact.
   const chart = summarizeChart({
     ids: ['p1', 'p2', 'p3', 'p4', 'p5', 'p_zero'],
@@ -383,11 +491,13 @@ test('canonical cache keys, weak ETags (304 Not Modified), and DoS caps work acr
   const ds304 = await fetch(`${baseUrl}/default-summary/institutions.json.gz`, { headers: { 'If-None-Match': dsTag } });
   assert.equal(ds304.status, 304);
 
-  // DoS caps: limit > 50,000, >200 filter values, >8 compound "+" parts -> HTTP 400.
+  // DoS caps: limit > 50,000, >200 filter values, >16 compound "+" parts -> HTTP 400.
   assert.equal((await getJson('/api/entries/institutions?limit=50001')).status, 400);
   const tooManyTopics = Array.from({ length: 201 }, (_, i) => `t${i}`).join(',');
   assert.equal((await getJson(`/api/topics/counts?topic=${tooManyTopics}`)).status, 400);
-  const tooDeepCompound = Array.from({ length: 9 }, (_, i) => `t${i}`).join('+');
+  const okCompound = Array.from({ length: 16 }, (_, i) => `t${i}`).join('+');
+  assert.equal((await getJson(`/api/topics/counts?topic=${encodeURIComponent(okCompound)}`)).status, 200);
+  const tooDeepCompound = Array.from({ length: 17 }, (_, i) => `t${i}`).join('+');
   assert.equal((await getJson(`/api/topics/counts?topic=${encodeURIComponent(tooDeepCompound)}`)).status, 400);
   const { _setQueryEmbedderForTests } = await import('../../server/services/paperSearch');
   _setQueryEmbedderForTests(async () => null);
@@ -397,6 +507,12 @@ test('canonical cache keys, weak ETags (304 Not Modified), and DoS caps work acr
   } finally {
     _setQueryEmbedderForTests(null);
   }
+  const okNetTopicRes = await getJson('/api/network', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ view: 'researcher', ids: ['A1'], topics: [okCompound] }),
+  });
+  assert.equal(okNetTopicRes.status, 200);
   const netTopicRes = await getJson<{ error?: string }>('/api/network', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },

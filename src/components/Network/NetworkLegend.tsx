@@ -11,6 +11,7 @@ interface NetworkLegendProps {
   neutralColour: string;
   legend: { label: string; r: number }[];
   kbFocused: boolean;
+  inspectorOpen?: boolean;
 }
 
 export function NetworkLegend({
@@ -22,9 +23,14 @@ export function NetworkLegend({
   neutralColour,
   legend,
   kbFocused,
+  inspectorOpen = false,
 }: NetworkLegendProps) {
   return (
-    <div className="absolute bottom-4 left-4 max-w-[calc(100%-2rem)] bg-surface/90 border border-outline-variant rounded-xl shadow-popover px-3 py-2 pointer-events-none">
+    <div
+      className={`absolute bottom-4 left-4 ${
+        inspectorOpen ? '@max-[640px]/network:hidden max-w-[calc(100%-310px)]' : 'max-w-[calc(100%-2rem)]'
+      } bg-surface/90 border border-outline-variant rounded-xl shadow-popover px-3 py-2 pointer-events-none`}
+    >
       <div className="flex items-center gap-2 font-display text-[11px] font-bold tracking-wider uppercase text-on-surface-variant">
         <span>Sized by {metricLabel(metricMode)} count</span>
         <HelpHint label="How to read the network" side="top" align="left" className="pointer-events-auto">

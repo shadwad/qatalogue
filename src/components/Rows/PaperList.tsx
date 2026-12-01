@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { sanitizePaperTitle } from '../../lib/sanitizeHtml';
 import { paperLink, type MetricMode, type Paper } from '../../types';
 import { LOADING } from '../../lib/messages';
@@ -5,6 +6,7 @@ import { CONTROL_FOCUS } from '../ui/Controls';
 import { LoadFailure } from '../ui/LoadFailure';
 import { Shimmer } from '../ui/Shimmer';
 import { Tooltip } from '../ui/Tooltip';
+import { DETAIL_INITIAL_ITEMS, DETAIL_PAGE_STEP, ShowMoreControls } from './ShowMoreControls';
 import { formatMetricScore, paperMetricScore } from './utils';
 
 interface PaperListProps {
@@ -15,6 +17,11 @@ interface PaperListProps {
 }
 
 export function PaperList({ papers, failed, metricMode, onRetry }: PaperListProps) {
+  const [visibleCount, setVisibleCount] = useState(DETAIL_INITIAL_ITEMS);
+  useEffect(() => {
+    setVisibleCount(DETAIL_INITIAL_ITEMS);
+  }, [papers]);
+
   if (!papers) {
     return failed
       ? <div className="mt-3 ml-6"><LoadFailure what="Papers" size="nested" onRetry={onRetry} /></div>
@@ -23,9 +30,10 @@ export function PaperList({ papers, failed, metricMode, onRetry }: PaperListProp
   if (papers.length === 0) {
     return <div className="text-xs text-on-surface-variant mt-3 ml-6">No papers match these filters.</div>;
   }
+  const visiblePapers = papers.slice(0, visibleCount);
   return (
-    <div className="mt-3 ml-2 @2xl/results:ml-6 mb-2 flex flex-col gap-3">
-      {papers.map((p, pIndex) => {
+    <div className="mt-3 ml-2 @2xl/results:ml-6 mb-2 flex flex-col gap-3 p-1">
+      {visiblePapers.map((p, pIndex) => {
         const link = paperLink(p);
         return (
         <div key={p.paper_id || pIndex} className="flex justify-between items-start text-xs text-on-surface-variant/80">
@@ -45,13 +53,20 @@ export function PaperList({ papers, failed, metricMode, onRetry }: PaperListProp
             </div>
           </div>
           {metricMode !== 'none' && (
-            <span className="font-mono text-[10px]">
+            <span className="shrink-0 font-mono text-[10px] tabular-nums">
               {formatMetricScore(paperMetricScore(p, metricMode), metricMode)}
             </span>
           )}
         </div>
         );
       })}
+      <ShowMoreControls
+        totalCount={papers.length}
+        visibleCount={visibleCount}
+        onShowMore={() => setVisibleCount(n => n + DETAIL_PAGE_STEP)}
+        onShowAll={() => setVisibleCount(papers.length)}
+        className="pt-1"
+      />
     </div>
   );
 }

@@ -46,6 +46,7 @@ export interface NetworkViewProps {
   entries: ExplorerEntry[];
   viewMode: ViewMode;
   metricMode: MetricMode;
+  individualThreshold?: number;
   layout: NetworkLayout; // 'map' only ever arrives for institutions
   searchQuery: string;
   /** Topics mode: only papers matching this search count as shared papers. */
@@ -125,3 +126,37 @@ export const keyLinkLine = (collaborators: number, linked: LinkedPairs | null): 
   !linked || collaborators < 2
     ? `No pairs to link, ${collaborators.toLocaleString()} collaborator${collaborators === 1 ? '' : 's'} in view`
     : `Strongest link for ${sharePercent(linked.share)} of pairs among its ${collaborators.toLocaleString()} collaborators in view`;
+
+/** Joins city and country/location, omitting duplicate city-state names like "Singapore, Singapore". */
+export function formatLocationSubtitle(city: string | null | undefined, secondary: string): string {
+  const c = city?.trim() ?? '';
+  const s = secondary.trim();
+  if (!c) return s;
+  if (!s || c.toLowerCase() === s.toLowerCase()) return c;
+  return `${c}, ${s}`;
+}
+
+/** Node size legend circles (max, quarter, sixteenth), using exact integer radii under total_count. */
+export function buildNetworkLegend(
+  maxScore: number,
+  metricMode: MetricMode,
+  isMap: boolean,
+  zoomK: number,
+  mapFitK: number,
+): Array<{ label: string; r: number }> {
+  if (maxScore <= 0) return [];
+  return [1, 1 / 4, 1 / 16].reduce<Array<{ label: string; r: number }>>((acc, f) => {
+    const raw = maxScore * f;
+    const v = metricMode === 'total_count' ? Math.max(1, Math.round(raw)) : raw;
+    const label = metricMode === 'total_count'
+      ? v.toLocaleString()
+      : v < 1 ? v.toFixed(2) : v < 10 ? v.toFixed(1) : Math.round(v).toLocaleString();
+    if (metricMode === 'total_count' && acc.some(item => item.label === label)) return acc;
+    const rWorld = 3 + 13 * Math.sqrt(Math.min(1, v / maxScore));
+    const px = isMap
+      ? (MAP_R_BASE + MAP_R_SCALE * rWorld) * Math.sqrt(zoomK / mapFitK)
+      : rWorld * zoomK;
+    acc.push({ label, r: Math.min(Math.max(px, 1.5), 14) });
+    return acc;
+  }, []);
+}

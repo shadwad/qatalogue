@@ -48,6 +48,7 @@ interface SiteHeaderProps {
   topicFilter: string[];
   platformFilter: string[];
   selectedVenues: string[];
+  selectedLocations: string[];
   theme: 'light' | 'dark';
   toggleTheme: () => void;
   onScrollTop: () => void;
@@ -72,6 +73,7 @@ export function SiteHeader({
   topicFilter,
   platformFilter,
   selectedVenues,
+  selectedLocations,
   theme,
   toggleTheme,
   onScrollTop,
@@ -167,6 +169,7 @@ export function SiteHeader({
           <input
             ref={searchInputRef}
             type="text"
+            maxLength={300}
             aria-label={searchScope === 'names' ? `Search ${viewMode === 'institution' ? 'institutions' : 'researchers'} by name` : 'Search a topic'}
             placeholder={searchScope === 'names' ? `Search ${viewMode === 'institution' ? 'institutions' : 'researchers'}...` : 'Search papers by topic...'}
             value={searchQuery}
@@ -174,7 +177,7 @@ export function SiteHeader({
             className={`w-full h-10 pointer-coarse:h-12 bg-surface border border-outline rounded-full ${
               showStatistics ? 'pl-[3.25rem] pointer-coarse:pl-[3.75rem]' : 'pl-[5.5rem] pointer-coarse:pl-[6.5rem]'
             } ${
-              searchScope === 'papers' && searchQuery.trim().length >= 2 ? 'pr-24 sm:pr-36' : 'pr-10'
+              searchScope === 'papers' && searchQuery.trim().length >= 2 ? 'pr-32 sm:pr-44' : 'pr-10'
             } text-sm text-on-surface placeholder:text-on-surface-variant/50 focus:outline-none focus:border-primary transition-all ease-[var(--ease-spring)] shadow-interactive focus-glow`}
           />
 
@@ -201,6 +204,7 @@ export function SiteHeader({
               topics={topicFilter}
               platforms={platformFilter}
               venues={selectedVenues}
+              locations={selectedLocations}
             />
           )}
         </div>

@@ -6,10 +6,11 @@ import type { Paper, PapersResponse, ViewMode } from '../../types';
 import { LoadFailure } from '../ui/LoadFailure';
 import { Shimmer } from '../ui/Shimmer';
 import { PaperList } from './PaperList';
+import { DETAIL_INITIAL_ITEMS, DETAIL_PAGE_STEP, ShowMoreControls } from './ShowMoreControls';
 import { Tooltip } from '../ui/Tooltip';
 import {
   detailFilterSignature,
-  fetchDetail,
+  fetchDetailWithStatus,
   formatMetricScore,
   listColumns,
   metricShortPrefix,
@@ -64,7 +65,7 @@ interface EntityRowProps {
   childrenNoun: 'Researchers' | 'Institutions';
   includeLocations: boolean;
   canFetchChildren: boolean;
-  fetchChildren: (filters: DetailFilterParams, signal: AbortSignal) => Promise<RowChildItem[]>;
+  fetchChildren: (filters: DetailFilterParams, signal: AbortSignal) => Promise<{ items: RowChildItem[]; cached: boolean }>;
   buildPapersUrl: (childId: string, filters: DetailFilterParams) => URL;
 }
 
@@ -121,13 +122,16 @@ export const EntityRow: React.FC<EntityRowProps> = React.memo(({
   const filterKey = detailFilterSignature(filters, includeLocations);
 
   const [children, setChildren] = useState<RowChildItem[]>([]);
+  const [childrenFromCache, setChildrenFromCache] = useState(false);
+  const [visibleChildCount, setVisibleChildCount] = useState(DETAIL_INITIAL_ITEMS);
   const detailContextKey = `${uniqueKey}\u0000${filterKey}`;
   const [loadedDetailContext, setLoadedDetailContext] = useState<string | null>(null);
   const loadedDetailContextRef = useRef<string | null>(null);
-  const loadingDetails = canFetchChildren && loadedDetailContext !== detailContextKey;
   const [detailError, setDetailError] = useState(false);
+  const loadingDetails = canFetchChildren && !detailError && loadedDetailContext !== detailContextKey;
   const [detailAttempt, setDetailAttempt] = useState(0);
   const [papersFailed, setPapersFailed] = useState<Record<string, boolean>>({});
+  const [papersFromCache, setPapersFromCache] = useState<Record<string, boolean>>({});
   const [expandedChildren, setExpandedChildren] = useState<Record<string, boolean>>({});
   const [childPapers, setChildPapers] = useState<Record<string, Paper[]>>({});
 
@@ -154,9 +158,10 @@ export const EntityRow: React.FC<EntityRowProps> = React.memo(({
     paperControllers.current.get(childId)?.abort();
     paperControllers.current.set(childId, controller);
     try {
-      const json = await fetchDetail<PapersResponse>(requestUrl, controller.signal);
-      await waitForDetailPanelTransition(startedAt, controller.signal);
+      const { data: json, cached } = await fetchDetailWithStatus<PapersResponse>(requestUrl, controller.signal);
+      if (!cached) await waitForDetailPanelTransition(startedAt, controller.signal);
       if (!controller.signal.aborted) {
+        setPapersFromCache(prev => ({ ...prev, [childId]: cached }));
         setChildPapers(prev => ({ ...prev, [childId]: Array.isArray(json.papers) ? json.papers : [] }));
       }
     } catch (e) {
@@ -191,9 +196,12 @@ export const EntityRow: React.FC<EntityRowProps> = React.memo(({
     setLoadedDetailContext(null);
     abortAllPaperControllers();
     setChildren([]);
+    setChildrenFromCache(false);
+    setVisibleChildCount(DETAIL_INITIAL_ITEMS);
     setDetailError(false);
     setChildPapers({});
     setPapersFailed({});
+    setPapersFromCache({});
     setExpandedChildren({});
   }, [uniqueKey, filterKey, abortAllPaperControllers]);
 
@@ -208,6 +216,7 @@ export const EntityRow: React.FC<EntityRowProps> = React.memo(({
         });
       }
       abortAllPaperControllers();
+      setDetailError(false);
       return undefined;
     }
     if (loadedDetailContextRef.current === detailContextKey) return undefined;
@@ -217,18 +226,18 @@ export const EntityRow: React.FC<EntityRowProps> = React.memo(({
       const startedAt = performance.now();
       setDetailError(false);
       try {
-        const items = await fetchChildrenRef.current(filtersRef.current, controller.signal);
-        await waitForDetailPanelTransition(startedAt, controller.signal);
-        if (!controller.signal.aborted) setChildren(items);
+        const { items, cached } = await fetchChildrenRef.current(filtersRef.current, controller.signal);
+        if (!cached) await waitForDetailPanelTransition(startedAt, controller.signal);
+        if (!controller.signal.aborted) {
+          setChildrenFromCache(cached);
+          setChildren(items);
+          loadedDetailContextRef.current = detailContextKey;
+          setLoadedDetailContext(detailContextKey);
+        }
       } catch (e) {
         if (!(e instanceof DOMException && e.name === 'AbortError')) {
           await waitForDetailPanelTransition(startedAt, controller.signal);
           if (!controller.signal.aborted) setDetailError(true);
-        }
-      } finally {
-        if (!controller.signal.aborted) {
-          loadedDetailContextRef.current = detailContextKey;
-          setLoadedDetailContext(detailContextKey);
         }
       }
     };
@@ -236,8 +245,84 @@ export const EntityRow: React.FC<EntityRowProps> = React.memo(({
     return () => controller.abort();
   }, [isExpanded, canFetchChildren, uniqueKey, filterKey, detailAttempt, abortAllPaperControllers]);
 
-  const desktopName = primaryName.length > 60 ? `${primaryName.slice(0, 60)}…` : primaryName;
+  const hasTextSelection = () => Boolean(window.getSelection()?.toString());
   const primaryProfileTooltip = primaryProfileLabel === 'institution' ? 'View institution profile' : 'View author profile';
+  const visibleChildren = children.slice(0, visibleChildCount);
+
+  const childList = (
+    <div className="flex flex-col gap-2 p-1">
+      {visibleChildren.map(item => {
+        const open = Boolean(expandedChildren[item.id]);
+        const pending = open && !childPapers[item.id] && !papersFailed[item.id];
+        const Chevron = open ? ChevronUp : ChevronDown;
+        const paperList = (
+          <PaperList
+            papers={childPapers[item.id]}
+            failed={Boolean(papersFailed[item.id])}
+            metricMode={metricMode}
+            onRetry={() => void loadChildPapers(item.id)}
+          />
+        );
+        return (
+          <div key={item.id} className="flex flex-col pb-2">
+            <div
+              className="flex justify-between text-sm items-start cursor-pointer group press-scale-sm rounded-sm"
+              onClick={(e) => { e.stopPropagation(); if (!hasTextSelection()) toggleChild(item.id); }}
+            >
+              <div className="text-on-surface-variant pr-4 leading-relaxed flex items-center">
+                <button
+                  type="button"
+                  aria-expanded={open && !pending}
+                  aria-busy={pending}
+                  onClick={(e) => { e.stopPropagation(); if (!hasTextSelection()) toggleChild(item.id); }}
+                  className={`${ROW_FOCUS} inline-flex items-center text-left text-inherit bg-transparent border-0 p-0 cursor-pointer rounded-sm`}
+                >
+                  <span className="text-on-surface-variant/50 group-hover:text-primary transition-colors">
+                    <Chevron size={14} className="mr-2 inline" aria-hidden="true" />
+                  </span>
+                  <span className="inline align-middle group-hover:text-on-surface transition-colors">
+                    {item.name}
+                  </span>
+                </button>
+                {item.link && (
+                  <Tooltip content={item.profileLabel === 'institution' ? 'View institution profile' : 'View author profile'}>
+                    <a
+                      href={item.link}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={`${ROW_FOCUS} rounded-sm hover:text-primary transition-colors inline-flex items-center justify-center p-3 -m-3 align-middle relative -top-0.5 ml-2`}
+                      onClick={(e) => e.stopPropagation()}
+                      aria-label={`${item.name}: ${item.profileLabel} profile (opens in a new tab)`}
+                    >
+                      <ExternalLink aria-hidden="true" size={14} />
+                    </a>
+                  </Tooltip>
+                )}
+              </div>
+              {metricMode !== 'none' && (
+                <span className="shrink-0 font-mono text-xs tabular-nums text-on-surface-variant group-hover:text-on-surface transition-colors">
+                  {formatMetricScore(item.score, metricMode)}
+                </span>
+              )}
+            </div>
+            {open && (
+              <DetailPanel>
+                {childPapers[item.id] && !papersFromCache[item.id]
+                  ? <DetailPanel>{paperList}</DetailPanel>
+                  : paperList}
+              </DetailPanel>
+            )}
+          </div>
+        );
+      })}
+      <ShowMoreControls
+        totalCount={children.length}
+        visibleCount={visibleChildCount}
+        onShowMore={() => setVisibleChildCount(n => n + DETAIL_PAGE_STEP)}
+        onShowAll={() => setVisibleChildCount(children.length)}
+      />
+    </div>
+  );
 
   return (
     <React.Fragment>
@@ -247,7 +332,7 @@ export const EntityRow: React.FC<EntityRowProps> = React.memo(({
             ? 'bg-surface-variant border-l-4 border-l-primary pl-[12px] @2xl/results:pl-[20px] @5xl/results:pl-[calc(2.5rem-4px)]'
             : ''
         }`}
-        onClick={() => toggleRow(uniqueKey)}
+        onClick={() => { if (!hasTextSelection()) toggleRow(uniqueKey); }}
       >
         <span className={ROW_NUMBER_CLASS}>{(index + 1).toLocaleString()}</span>
         <div className="font-semibold text-sm pointer-coarse:@2xl/results:text-base pr-2 @2xl/results:pr-4 text-on-surface leading-relaxed min-w-0 py-1 @2xl/results:py-2 flex flex-col justify-center">
@@ -258,11 +343,10 @@ export const EntityRow: React.FC<EntityRowProps> = React.memo(({
                 type="button"
                 aria-expanded={isExpanded && !loadingDetails}
                 aria-busy={isExpanded && loadingDetails}
-                onClick={(e) => { e.stopPropagation(); toggleRow(uniqueKey); }}
+                onClick={(e) => { e.stopPropagation(); if (!hasTextSelection()) toggleRow(uniqueKey); }}
                 className={`${ROW_FOCUS} inline text-left align-middle break-words font-semibold text-inherit bg-transparent border-0 p-0 cursor-pointer rounded-sm @2xl/results:block @2xl/results:min-w-0 @2xl/results:break-normal @2xl/results:truncate`}
               >
-                <span className="@2xl/results:hidden">{primaryName}</span>
-                <span className="hidden @2xl/results:inline">{desktopName}</span>
+                {primaryName}
               </button>
             </Tooltip>
             {primaryLink && (
@@ -321,90 +405,14 @@ export const EntityRow: React.FC<EntityRowProps> = React.memo(({
                     onRetry={() => {
                       loadedDetailContextRef.current = null;
                       setLoadedDetailContext(null);
+                      setDetailError(false);
                       setDetailAttempt(n => n + 1);
                     }}
                   />
                 </div>
               ) : children.length === 0 ? (
                 <div className="px-4 pb-4 text-xs text-on-surface-variant">No {childrenNoun.toLowerCase()} match these filters.</div>
-              ) : (
-                <DetailPanel>
-                  <div className="flex flex-col gap-2">
-                    {children.map(item => {
-                      const open = Boolean(expandedChildren[item.id]);
-                      const pending = open && !childPapers[item.id] && !papersFailed[item.id];
-                      const Chevron = open ? ChevronUp : ChevronDown;
-                      return (
-                        <div key={item.id} className="flex flex-col pb-2">
-                          <div
-                            className="flex justify-between text-sm items-start cursor-pointer group press-scale-sm rounded-sm"
-                            onClick={(e) => { e.stopPropagation(); toggleChild(item.id); }}
-                          >
-                            <div className="text-on-surface-variant pr-4 leading-relaxed flex items-center">
-                              <button
-                                type="button"
-                                aria-expanded={open && !pending}
-                                aria-busy={pending}
-                                onClick={(e) => { e.stopPropagation(); toggleChild(item.id); }}
-                                className={`${ROW_FOCUS} inline-flex items-center text-left text-inherit bg-transparent border-0 p-0 cursor-pointer rounded-sm`}
-                              >
-                                <span className="text-on-surface-variant/50 group-hover:text-primary transition-colors">
-                                  <Chevron size={14} className="mr-2 inline" aria-hidden="true" />
-                                </span>
-                                <Tooltip content={item.name}>
-                                  <span className="inline align-middle group-hover:text-on-surface transition-colors">
-                                    {item.name}
-                                  </span>
-                                </Tooltip>
-                              </button>
-                              {item.link && (
-                                <Tooltip content={item.profileLabel === 'institution' ? 'View institution profile' : 'View author profile'}>
-                                  <a
-                                    href={item.link}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className={`${ROW_FOCUS} rounded-sm hover:text-primary transition-colors inline-flex items-center justify-center p-3 -m-3 align-middle relative -top-0.5 ml-2`}
-                                    onClick={(e) => e.stopPropagation()}
-                                    aria-label={`${item.name}: ${item.profileLabel} profile (opens in a new tab)`}
-                                  >
-                                    <ExternalLink aria-hidden="true" size={14} />
-                                  </a>
-                                </Tooltip>
-                              )}
-                            </div>
-                            {metricMode !== 'none' && (
-                              <span className="font-mono text-xs group-hover:text-on-surface transition-colors">
-                                {formatMetricScore(item.score, metricMode)}
-                              </span>
-                            )}
-                          </div>
-                          {open && (
-                            <DetailPanel>
-                              {childPapers[item.id] ? (
-                                <DetailPanel>
-                                  <PaperList
-                                    papers={childPapers[item.id]}
-                                    failed={Boolean(papersFailed[item.id])}
-                                    metricMode={metricMode}
-                                    onRetry={() => void loadChildPapers(item.id)}
-                                  />
-                                </DetailPanel>
-                              ) : (
-                                <PaperList
-                                  papers={undefined}
-                                  failed={Boolean(papersFailed[item.id])}
-                                  metricMode={metricMode}
-                                  onRetry={() => void loadChildPapers(item.id)}
-                                />
-                              )}
-                            </DetailPanel>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </DetailPanel>
-              )}
+              ) : childrenFromCache ? childList : <DetailPanel>{childList}</DetailPanel>}
             </div>
           </div>
         </DetailPanel>

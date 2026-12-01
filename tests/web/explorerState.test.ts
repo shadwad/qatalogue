@@ -10,14 +10,21 @@ import {
   filterThresholdedEntries,
   filterValues,
   matchesSearch,
+  networkKStops,
+  normalizePaperQuery,
   selectNetworkEntries,
+  snapNetworkK,
+  snapToStep,
+  stepNetworkK,
   thresholdCaps,
+  toggleTopicSelection,
 } from '../../src/hooks/explorerFiltering';
 import {
   BoundedCache,
   buildDetailUrl,
   detailCache,
   detailFilterSignature,
+  fetchDetailWithStatus,
   formatMetricScore,
   getAuthorLink,
   getInstitutionLink,
@@ -26,7 +33,7 @@ import {
   type DetailFilterParams,
 } from '../../src/components/Rows/utils';
 import { formatSliderValue } from '../../src/components/Sidebar/RangeSlider';
-import type { InstitutionEntry, ResearcherEntry } from '../../src/types';
+import type { InstitutionEntry, ResearcherEntry, Taxonomy } from '../../src/types';
 
 const inst = (overrides: Partial<InstitutionEntry> = {}): InstitutionEntry => ({
   institution_id: 'I1',
@@ -277,4 +284,168 @@ test('formatMetricScore and formatSliderValue format integer and decimal metrics
   assert.equal(formatSliderValue(3, 0.1), '3.0');
   assert.equal(formatSliderValue(0.05, 0.05), '0.05');
   assert.equal(formatSliderValue(2.5, 0.05), '2.50');
+});
+
+test('snapToStep, metricMode=none threshold gating, and detail URL gating keep hidden thresholds inactive', () => {
+  assert.equal(snapToStep(1.5, 10, 1), 2);
+  assert.equal(snapToStep(1.53, 3.0, 0.1), 1.5);
+  assert.equal(snapToStep(0.07, 2.0, 0.05), 0.05);
+  assert.equal(snapToStep(12, 10, 1), 10);
+  assert.equal(snapToStep(-2, 10, 1), 0);
+  assert.equal(snapToStep(Number.NaN, 10, 1), 0);
+
+  const items = [
+    inst({ institution_id: 'I1', institution_name: 'Small Inst', total_fractional_score: 1, core_faculty_count: 4 }),
+    inst({ institution_id: 'I_BLANK', institution_name: '   ', total_fractional_score: 20, core_faculty_count: 1 }),
+  ];
+  assert.deepEqual(
+    filterThresholdedEntries(items, {
+      viewMode: 'institution',
+      metricMode: 'none',
+      facultyMinContribution: 5,
+      institutionMinContribution: 20,
+      avgContributionMin: 5,
+    }).map(entryId),
+    ['I1'],
+  );
+  assert.deepEqual(
+    filterThresholdedEntries([res({ author_id: 'A1', total_fractional_score: 1 })], {
+      viewMode: 'researcher',
+      metricMode: 'none',
+      facultyMinContribution: 5,
+      institutionMinContribution: 0,
+      avgContributionMin: 0,
+    }).map(entryId),
+    ['A1'],
+  );
+
+  const noneFilters: DetailFilterParams = {
+    metricMode: 'none',
+    startYear: 2020,
+    endYear: 2024,
+    facultyMinContribution: 4,
+    topicFilter: [],
+    platformFilter: [],
+    selectedVenues: [],
+    selectedLocations: ['DE'],
+    paperQuery: '',
+  };
+  const facultyNone = buildDetailUrl('/api/faculty', { inst_id: 'I1' }, noneFilters, true, 'http://example.test');
+  assert.equal(facultyNone.searchParams.has('individual_threshold'), false);
+  assert.equal(
+    detailFilterSignature(noneFilters, true),
+    detailFilterSignature({ ...noneFilters, facultyMinContribution: 9 }, true),
+  );
+});
+
+test('networkKStops, snapNetworkK, and stepNetworkK support pointer snapping and keyboard arrows across edge bounds', () => {
+  const fullStops = networkKStops(50, 500, 25);
+  assert.equal(fullStops[0], 50);
+  assert.equal(fullStops[fullStops.length - 1], 500);
+  assert.equal(fullStops.length, 19);
+
+  // Small 51..62 range: minimum 50 remains reachable instead of snapping straight to max.
+  assert.deepEqual(networkKStops(50, 55, 25), [50, 55]);
+  assert.equal(snapNetworkK(51, 50, 55, 25), 50);
+  assert.equal(snapNetworkK(54, 50, 55, 25), 55);
+  assert.equal(stepNetworkK(50, 1, 50, 55, 25), 55);
+  assert.equal(stepNetworkK(55, -1, 50, 55, 25), 50);
+
+  // Non-multiple max above a 25-step stop keeps max as the final stop.
+  const oddStops = networkKStops(50, 260, 25);
+  assert.deepEqual(oddStops.slice(-2), [250, 260]);
+  assert.equal(snapNetworkK(254, 50, 260, 25), 250);
+  assert.equal(snapNetworkK(256, 50, 260, 25), 260);
+  assert.equal(stepNetworkK(250, 1, 50, 260, 25), 260);
+  assert.equal(stepNetworkK(260, -1, 50, 260, 25), 250);
+  assert.equal(stepNetworkK(50, -1, 50, 500, 25), 50);
+  assert.equal(stepNetworkK(500, 1, 50, 500, 25), 500);
+});
+
+test('toggleTopicSelection expands/collapses subtopics under Any and narrows safely under All', () => {
+  const taxonomy: Taxonomy = {
+    topics: [
+      {
+        id: 't1', name: 'T1', definition: '',
+        subtopics: [
+          { id: 't1/s1', name: 'S1', definition: '' },
+          { id: 't1/s2', name: 'S2', definition: '' },
+          { id: 't1/s3', name: 'S3', definition: '' },
+        ],
+      },
+      {
+        id: 't2', name: 'T2', definition: '',
+        subtopics: [{ id: 't2/only', name: 'Only', definition: '' }],
+      },
+      {
+        id: 't3', name: 'T3', definition: '',
+        subtopics: [
+          { id: 't3/a', name: 'A', definition: '' },
+          { id: 't3/b', name: 'B', definition: '' },
+        ],
+      },
+    ],
+    platforms: [],
+  };
+
+  // Unchecking one subtopic under a checked parent leaves the remaining siblings selected.
+  const withoutS2 = toggleTopicSelection(['t1'], 't1/s2', taxonomy, 'any', 16);
+  assert.deepEqual(withoutS2, ['t1/s1', 't1/s3']);
+  // Re-checking the last missing sibling collapses back to the parent topic.
+  assert.deepEqual(toggleTopicSelection(withoutS2, 't1/s2', taxonomy, 'any', 16), ['t1']);
+  // Single-subtopic parent unchecks cleanly to empty.
+  assert.deepEqual(toggleTopicSelection(['t2'], 't2/only', taxonomy, 'any', 16), []);
+
+  // Under All of these, clicking a subtopic narrows the parent to that subtopic and enforces maxAll.
+  assert.deepEqual(toggleTopicSelection(['t1'], 't1/s2', taxonomy, 'all', 16), ['t1/s2']);
+  assert.deepEqual(toggleTopicSelection(['t1/s1', 't3/a'], 't2/only', taxonomy, 'all', 2), ['t1/s1', 't3/a']);
+  assert.deepEqual(toggleTopicSelection(['t1', 't3'], 't1/s1', taxonomy, 'all', 2), ['t3', 't1/s1']);
+  assert.deepEqual(toggleTopicSelection(['t1/s1', 't1/s2'], 't1', taxonomy, 'all', 2), ['t1']);
+  assert.deepEqual(toggleTopicSelection(['t1/s1', 't3/a'], 't1/s1', taxonomy, 'all', 2), ['t3/a']);
+});
+
+test('filterAndSortEntries keeps blank affiliations last and fetchDetailWithStatus reports cache hits', async () => {
+  const researchers = [
+    res({ author_id: 'A1', author_name: 'Zed', latest_affiliation: '' }),
+    res({ author_id: 'A2', author_name: 'Beth', latest_affiliation: 'Alpha Univ' }),
+    res({ author_id: 'A3', author_name: 'Amy', latest_affiliation: '   ' }),
+    res({ author_id: 'A4', author_name: 'Carl', latest_affiliation: 'Zeta Lab' }),
+  ];
+
+  assert.deepEqual(
+    filterAndSortEntries(researchers, '', { column: 'secondary', direction: 'asc' }).map(entryId),
+    ['A2', 'A4', 'A3', 'A1'],
+  );
+  assert.deepEqual(
+    filterAndSortEntries(researchers, '', { column: 'secondary', direction: 'desc' }).map(entryId),
+    ['A4', 'A2', 'A3', 'A1'],
+  );
+
+  detailCache.clear();
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = (async () => {
+    calls += 1;
+    return new Response(JSON.stringify({ ok: true }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }) as typeof fetch;
+
+  try {
+    const url = new URL('http://example.test/api/faculty?inst_id=I1');
+    const first = await fetchDetailWithStatus<{ ok: boolean }>(url, new AbortController().signal);
+    assert.deepEqual(first, { data: { ok: true }, cached: false });
+    assert.equal(calls, 1);
+
+    const second = await fetchDetailWithStatus<{ ok: boolean }>(url, new AbortController().signal);
+    assert.deepEqual(second, { data: { ok: true }, cached: true });
+    assert.equal(calls, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+    detailCache.clear();
+  }
+
+  assert.equal(normalizePaperQuery('  surface   code  '), 'surface   code');
+  assert.equal(normalizePaperQuery(`${'x'.repeat(299)} abc`), 'x'.repeat(299));
 });

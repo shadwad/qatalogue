@@ -1,3 +1,5 @@
+import type { Metric } from '../../../shared/chart';
+
 /** Keep all panels equally wide and balance the last row without adding another row. */
 export function panelLayout(count: number, width: number, minimum: number, gap: number) {
   const capacity = Math.max(1, Math.floor((width + gap) / (minimum + gap)));
@@ -24,4 +26,15 @@ export function horizontalTicks(widths: number[], position: (index: number) => n
   }
   ticks.push(last);
   return ticks;
+}
+
+/** Clean Y-axis ticks: single 0 for empty panels, integers for paper counts, 0 / half / max otherwise. */
+export function yAxisTicks(domainMax: number, metric: Metric): number[] {
+  if (!Number.isFinite(domainMax) || domainMax <= 0) return [0];
+  if (metric === 'papers') {
+    const top = Math.round(domainMax);
+    if (top <= 1) return [0, top];
+    return [0, Math.round(top / 2), top];
+  }
+  return [0, domainMax / 2, domainMax];
 }

@@ -115,12 +115,21 @@ router.get('/evidence', async (req, res) => {
       } else if (field === 'authors' || field === 'institutions' || field === 'locations') {
         const start = Number(value);
         if (value.trim() === '' || !Number.isSafeInteger(start) || start < 1) throw new InputError('Invalid numerical group');
-        const sizes = field === 'authors' ? getTeamSizeByPaper() : undefined;
-        const aff = field === 'authors' ? undefined : getAffiliationsByPaper();
-        predicates.push(id => {
-          const n = field === 'authors' ? sizes?.get(id) : aff?.get(id)?.[field];
-          return n !== undefined && n >= start && n < start + bin;
-        });
+        const end = start + bin;
+        if (field === 'authors') {
+          const sizes = getTeamSizeByPaper();
+          predicates.push(id => {
+            const n = sizes.get(id);
+            return n !== undefined && n >= start && n < end;
+          });
+        } else {
+          const aff = getAffiliationsByPaper();
+          const key = field;
+          predicates.push(id => {
+            const n = aff.get(id)?.[key];
+            return n !== undefined && n >= start && n < end;
+          });
+        }
       } else {
         const categories = getValuesByPaper(field);
         predicates.push(id => categories.get(id)?.includes(value) === true);

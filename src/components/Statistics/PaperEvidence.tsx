@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { CONTROL_BUTTON, CONTROL_FOCUS } from '../ui/Controls';
@@ -27,10 +27,26 @@ const EDGE = 'px-5 md:px-10';
 const LINK = `${CONTROL_FOCUS} rounded-sm text-on-surface transition-colors hover:text-primary hover:underline underline-offset-2 decoration-outline`;
 
 /** The papers or institutions behind a chart mark, a page at a time, with the option to filter to them. */
+export function resolveKnownPages(
+  previous: { key: string; pages: number },
+  key: string,
+  total: number | undefined,
+  pageSize = EVIDENCE_PAGE_SIZE,
+): { next: { key: string; pages: number }; pages: number } {
+  if (total !== undefined) {
+    const pages = Math.ceil(total / pageSize);
+    return { next: { key, pages }, pages };
+  }
+  const pages = previous.key === key ? previous.pages : 0;
+  return { next: previous, pages };
+}
+
 export function PaperEvidence({ selection, onClose }: { selection: EvidenceSelection; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
-  const { close, overlayClass, cardClass, onAnimationEnd } = useAnimatedClose(onClose);
-  useDialog(ref, close);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const { isClosing, close, overlayClass, cardClass, onAnimationEnd, backdropProps } = useAnimatedClose(onClose);
+  useDialog(ref, close, !isClosing);
+  const titleId = useId();
   const [view, setView] = useState<'papers' | 'institutions'>('papers');
   const [page, setPage] = useState(0);
   const [first, second] = selection.groups;
@@ -40,19 +56,31 @@ export function PaperEvidence({ selection, onClose }: { selection: EvidenceSelec
   if (selection.entity) params.entity = `${selection.entity.kind}:${selection.entity.id}`;
   if (selection.bin) params.bin = String(selection.bin);
   const { data, error, isFetching, refetch } = useFigureStats<EvidencePage>('evidence', params, true);
-  const pages = data ? Math.ceil(data.total / EVIDENCE_PAGE_SIZE) : 0;
+
+  const listKey = `${view}:${selection.title}:${JSON.stringify(selection.groups)}:${selection.bin ?? ''}:${selection.entity?.kind ?? ''}:${selection.entity?.id ?? ''}`;
+  const lastPagesRef = useRef<{ key: string; pages: number }>({ key: '', pages: 0 });
+  const pageState = resolveKnownPages(lastPagesRef.current, listKey, data?.total);
+  lastPagesRef.current = pageState.next;
+  const pages = pageState.pages;
+
+  useEffect(() => {
+    if (bodyRef.current) bodyRef.current.scrollTop = 0;
+  }, [page, view, selection]);
+
   const range = data?.total
     ? `${(page * EVIDENCE_PAGE_SIZE + 1).toLocaleString()}–${Math.min((page + 1) * EVIDENCE_PAGE_SIZE, data.total).toLocaleString()} of ${data.total.toLocaleString()} ${view}`
     : data ? `No matching ${view}` : '';
 
   return createPortal(
-    <div className={`fixed inset-0 z-50 flex items-center justify-center p-4 glass-overlay ${overlayClass}`} onClick={close}>
-      <div ref={ref} role="dialog" aria-modal="true" aria-labelledby="evidence-title" onClick={e => e.stopPropagation()} onAnimationEnd={onAnimationEnd}
+    <div className={`fixed inset-0 z-50 flex items-center justify-center p-4 glass-overlay ${overlayClass}`} {...backdropProps}>
+      <div ref={ref} role="dialog" aria-modal="true" aria-labelledby={titleId} onClick={e => e.stopPropagation()} onAnimationEnd={onAnimationEnd}
         className={`flex max-h-[85dvh] w-full max-w-[640px] flex-col overflow-hidden border border-outline bg-surface shadow-popover ${cardClass}`}>
         <header className={`flex shrink-0 items-start justify-between gap-4 border-b border-outline py-5 md:py-6 ${EDGE}`}>
           <div className="min-w-0">
-            <h2 id="evidence-title" className="m-0 font-display text-lg font-extrabold uppercase tracking-tight text-on-surface [overflow-wrap:anywhere] md:text-xl">{selection.title}</h2>
-            <p className="m-0 mt-1 text-xs text-on-surface-variant">Papers behind this mark, under the current filters</p>
+            <h2 id={titleId} className="m-0 font-display text-lg font-extrabold uppercase tracking-tight text-on-surface [overflow-wrap:anywhere] md:text-xl">{selection.title}</h2>
+            <p className="m-0 mt-1 text-xs text-on-surface-variant">
+              {view === 'papers' ? 'Papers' : 'Institutions'} behind this mark, under the current filters
+            </p>
           </div>
           <Tooltip contents content="Close">
             <button type="button" onClick={close} aria-label="Close"
@@ -68,8 +96,10 @@ export function PaperEvidence({ selection, onClose }: { selection: EvidenceSelec
           <span className="text-xs text-on-surface-variant" aria-live="polite">{range}</span>
         </div>
 
-        <div className={`min-h-0 flex-1 overflow-y-auto py-2 ${EDGE}`}>
-          {error ? <FigureError onRetry={() => refetch()} retrying={isFetching} /> : !data ? <FigureLoading /> : (
+        <div ref={bodyRef} className={`min-h-0 flex-1 overflow-y-auto overscroll-contain py-2 ${EDGE}`}>
+          {error ? <FigureError onRetry={() => refetch()} retrying={isFetching} /> : !data ? <FigureLoading /> : data.total === 0 ? (
+            <div className="py-10 text-center text-sm text-on-surface-variant">No matching {view} under these filters.</div>
+          ) : (
             <ul className={`m-0 list-none divide-y divide-outline-variant p-0 text-sm transition-opacity ${isFetching ? 'opacity-60' : ''}`}>
               {data.papers?.map(p => <li key={p.paper_id} className="py-2.5">
                 <a className={`font-medium ${LINK}`} href={paperLink(p).href} target="_blank" rel="noopener noreferrer" dangerouslySetInnerHTML={{ __html: sanitizePaperTitle(p.title) }} />
@@ -90,25 +120,41 @@ export function PaperEvidence({ selection, onClose }: { selection: EvidenceSelec
           )}
         </div>
 
-        <footer className={`flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-outline py-4 md:py-5 ${EDGE}`}>
-          {pages > 1 ? (
-            <div className="flex items-center gap-2" role="group" aria-label="Pages">
-              <button type="button" disabled={page === 0} className={CONTROL_BUTTON} onClick={() => setPage(page - 1)} aria-label="Previous page">
-                <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+        {(pages > 1 || !!selection.applyFilters) && (
+          <footer className={`flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-outline py-4 md:py-5 ${EDGE}`}>
+            {pages > 1 ? (
+              <div className="flex items-center gap-2" role="group" aria-label="Pages">
+                <button
+                  type="button"
+                  disabled={page === 0}
+                  aria-busy={isFetching}
+                  className={CONTROL_BUTTON}
+                  onClick={() => { if (!isFetching && page > 0) setPage(page - 1); }}
+                  aria-label="Previous page"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+                <span className="font-mono text-xs text-on-surface-variant">{page + 1} / {pages}</span>
+                <button
+                  type="button"
+                  disabled={page + 1 >= pages}
+                  aria-busy={isFetching}
+                  className={CONTROL_BUTTON}
+                  onClick={() => { if (!isFetching && page + 1 < pages) setPage(page + 1); }}
+                  aria-label="Next page"
+                >
+                  <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            ) : <span />}
+            {selection.applyFilters && (
+              <button type="button" onClick={() => { selection.applyFilters?.(); close(); }}
+                className={`${CONTROL_FOCUS} ml-auto inline-flex h-9 cursor-pointer items-center justify-center rounded-full bg-primary px-6 font-display text-xs font-bold uppercase tracking-wider text-on-primary shadow-interactive transition-all duration-300 ease-[var(--ease-spring)] press-scale pointer-coarse:h-[2.875rem]`}>
+                Apply as filters
               </button>
-              <span className="font-mono text-xs text-on-surface-variant">{page + 1} / {pages}</span>
-              <button type="button" disabled={page + 1 >= pages} className={CONTROL_BUTTON} onClick={() => setPage(page + 1)} aria-label="Next page">
-                <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-            </div>
-          ) : <span />}
-          {selection.applyFilters && (
-            <button type="button" onClick={() => { selection.applyFilters?.(); close(); }}
-              className={`${CONTROL_FOCUS} ml-auto inline-flex h-9 cursor-pointer items-center justify-center rounded-full bg-primary px-6 font-display text-xs font-bold uppercase tracking-wider text-on-primary shadow-interactive transition-all duration-300 ease-[var(--ease-spring)] press-scale pointer-coarse:h-[2.875rem]`}>
-              Apply as filters
-            </button>
-          )}
-        </footer>
+            )}
+          </footer>
+        )}
       </div>
     </div>,
     document.body,

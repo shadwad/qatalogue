@@ -60,8 +60,8 @@ export function useSelectedYears(): number[] {
 
 /** The year of the last data sync is still under way, so its counts are incomplete. Null if it isn't in the range. */
 export function usePartialYear(): number | null {
-  const { startYear, endYear, data } = useExplorerContext();
-  const generated = data?.metadata?.generated_at ? new Date(data.metadata.generated_at) : null;
+  const { startYear, endYear, generatedAt } = useExplorerContext();
+  const generated = generatedAt ? new Date(generatedAt) : null;
   const sync = generated && !Number.isNaN(generated.getTime()) ? generated : new Date();
   const year = sync.getFullYear();
   return year >= startYear && year <= endYear ? year : null;

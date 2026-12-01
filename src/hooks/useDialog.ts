@@ -12,11 +12,46 @@ const FOCUSABLE = [
 /** Open dialogs, newest last. A pop-up can open another (the methodology's License, say): only the top one takes keys. */
 const openDialogs: HTMLElement[] = [];
 
+export interface InertTarget {
+  inert: boolean;
+  setAttribute(name: string, value: string): void;
+  removeAttribute(name: string): void;
+}
+
+/** Reference-counted inert/aria-hidden controller so stacked portaled dialogs keep #root isolated until the last closes. */
+export function createInertCounter() {
+  let count = 0;
+  return {
+    acquire(target: InertTarget | null): void {
+      if (!target) return;
+      count += 1;
+      if (count === 1) {
+        target.inert = true;
+        target.setAttribute('aria-hidden', 'true');
+      }
+    },
+    release(target: InertTarget | null): void {
+      if (!target || count === 0) return;
+      count -= 1;
+      if (count === 0) {
+        target.inert = false;
+        target.removeAttribute('aria-hidden');
+      }
+    },
+    get count() {
+      return count;
+    },
+  };
+}
+
+const rootInert = createInertCounter();
+
 /**
  * Shared modal behaviour for every pop-out:
  * - Esc closes it,
  * - Tab / Shift+Tab stay inside it,
- * - focus moves into it on open and returns to the previously focused element on close.
+ * - focus moves into it on open and returns to the previously focused element on close,
+ * - background #root is marked inert while any portaled dialog is open.
  * With one dialog over another, only the top one answers Esc and Tab.
  */
 export function useDialog(ref: RefObject<HTMLElement | null>, onClose: () => void, enabled = true) {
@@ -27,8 +62,14 @@ export function useDialog(ref: RefObject<HTMLElement | null>, onClose: () => voi
     const node = ref.current;
     if (!enabled || !node) return;
     const previouslyFocused = document.activeElement as HTMLElement | null;
+    const root = document.getElementById('root');
+    const isolatesRoot = Boolean(root && !root.contains(node));
+    if (isolatesRoot) rootInert.acquire(root);
+
     const focusables = () =>
-      [...node.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(el => el.offsetParent !== null);
+      [...node.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
+        el => !el.closest('[inert]') && el.getClientRects().length > 0,
+      );
 
     // Focus the dialog itself (not its first button) so no focus ring flashes on open;
     // the first Tab then moves into its controls.
@@ -41,6 +82,7 @@ export function useDialog(ref: RefObject<HTMLElement | null>, onClose: () => voi
       if (openDialogs[openDialogs.length - 1] !== node) return;
       if (e.key === 'Escape') {
         e.stopPropagation();
+        e.stopImmediatePropagation();
         onCloseRef.current();
         return;
       }
@@ -57,6 +99,7 @@ export function useDialog(ref: RefObject<HTMLElement | null>, onClose: () => voi
       document.removeEventListener('keydown', onKeyDown);
       const index = openDialogs.indexOf(node);
       if (index !== -1) openDialogs.splice(index, 1);
+      if (isolatesRoot) rootInert.release(root);
       previouslyFocused?.focus?.({ preventScroll: true });
     };
   }, [ref, enabled]);

@@ -1,7 +1,9 @@
 import React from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { FileText, Landmark, User, X, type LucideIcon } from 'lucide-react';
+import { MAX_COMPOUND_PARTS } from '../../../shared/filterLimits';
 import { useExplorerContext } from '../../context/ExplorerContext';
+import { toggleTopicSelection } from '../../hooks/explorerFiltering';
 import { matchesSearch, NETWORK_K_DEFAULT, type MetricMode } from '../../hooks/useExplorerData';
 import { Tooltip } from '../ui/Tooltip';
 import { CONTROL_FOCUS } from '../ui/Controls';
@@ -93,27 +95,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
     },
   });
 
-  // A topic includes all of its subtopics: picking a topic drops its subtopics, and picking a subtopic replaces its parent.
   const toggleTopic = (id: string) => {
-    setSelectedTopics(prev => {
-      if (prev.includes(id)) return prev.filter(t => t !== id);
-      const parent = id.includes('/') ? id.split('/')[0] : null;
-      if (parent) return [...prev.filter(t => t !== parent), id];
-      return [...prev.filter(t => !t.startsWith(id + '/')), id];
-    });
+    setSelectedTopics(prev => toggleTopicSelection(prev, id, taxonomy, topicMatch, MAX_COMPOUND_PARTS));
   };
 
   const resetModelThresholds = () => {
     setFacultyMinContribution(0);
-    setInstitutionMinContribution(0);
-    setAvgContributionMin(0);
+    if (viewMode === 'institution') {
+      setInstitutionMinContribution(0);
+      setAvgContributionMin(0);
+    }
   };
 
   const handleSelectMetric = (newMode: MetricMode) => {
-    if (newMode !== metricMode) {
-      setMetricMode(newMode);
-      resetModelThresholds();
-    }
+    if (newMode !== metricMode) setMetricMode(newMode);
   };
 
   const filteredCount = filteredAndSortedEntries.length;
@@ -181,7 +176,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       <div
         ref={scrollContainerRef}
         onScroll={onScroll}
-        className={`flex-1 overflow-y-auto ${onClose ? 'max-md:pb-8' : ''}`}
+        className={`flex-1 overflow-y-auto overscroll-contain ${onClose ? 'max-md:pb-8' : ''}`}
       >
         <div className="p-4 md:p-6 md:@sm/sidebar:p-10 flex flex-col gap-6 [&>*+*]:border-t [&>*+*]:border-outline [&>*+*]:pt-6">
           {isNetwork && (

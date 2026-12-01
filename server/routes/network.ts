@@ -9,9 +9,13 @@ import {
   readPaperQuery,
   addPaperSetFilter,
   queryNumber,
+  queryThreshold,
+  round9,
+  validMetricModes,
   InputError,
   sendError,
 } from '../services/utils';
+import type { MetricMode } from '../services/listFilters';
 import { paperSetJson } from '../services/paperSearch';
 import { encodeJsonResponseAsync, sendEncodedJsonAsync, type CachedResponse } from '../services/cache';
 import { excludePlaceholders } from '../services/placeholders';
@@ -134,7 +138,17 @@ function researcherEdges(ids: string[], startYear: number | undefined, endYear: 
   return [...edges.values()].sort((a, b) => (a.source < b.source ? -1 : a.source > b.source ? 1 : a.target < b.target ? -1 : a.target > b.target ? 1 : 0));
 }
 
-function institutionEdges(ids: string[], startYear: number | undefined, endYear: number | undefined, topics: string[], venues: string[], paperSet: string | null, platforms: string[]): Edge[] {
+function institutionEdges(
+  ids: string[],
+  startYear: number | undefined,
+  endYear: number | undefined,
+  topics: string[],
+  venues: string[],
+  paperSet: string | null,
+  platforms: string[],
+  individualThreshold?: number,
+  metricMode: MetricMode = 'total_count',
+): Edge[] {
   const params: unknown[] = [JSON.stringify(ids)];
   let filters = '';
   if (startYear !== undefined) { filters += ' AND a2i.year >= ?'; params.push(startYear); }
@@ -142,12 +156,45 @@ function institutionEdges(ids: string[], startYear: number | undefined, endYear:
   filters = addFactDimensionFilters(filters, params, topics, venues, 'a2i', platforms);
   filters = addPaperSetFilter(filters, params, paperSet, 'a2i');
 
-  const rows = db.prepare(`
-    WITH ids AS (SELECT value AS id FROM json_each(?))
-    SELECT DISTINCT a2i.institution_id AS inst, a2i.paper_id AS paper
-    FROM ids JOIN author_institution_paper_facts a2i ON a2i.institution_id = ids.id
-    WHERE 1=1 ${filters}
-  `).all(...params) as { inst: string; paper: string }[];
+  let sql: string;
+  if (individualThreshold !== undefined && individualThreshold > 0) {
+    const ownExpr = metricMode === 'adj_frac_count'
+      ? 'SUM(rel.af_score)'
+      : metricMode === 'frac_count'
+        ? 'SUM(rel.f_score)'
+        : 'SUM(rel.t_score)';
+    params.push(individualThreshold);
+    sql = `
+      WITH ids AS (SELECT value AS id FROM json_each(?)),
+      relationships AS (
+        SELECT a2i.institution_id, a2i.author_id, a2i.paper_id,
+          a2i.adjusted_fractional_share AS af_score,
+          a2i.fractional_share AS f_score,
+          1.0 AS t_score
+        FROM ids JOIN author_institution_paper_facts a2i ON a2i.institution_id = ids.id
+        WHERE 1=1 ${filters}
+        GROUP BY a2i.institution_id, a2i.author_id, a2i.paper_id
+      ),
+      qualified AS (
+        SELECT rel.institution_id, rel.author_id
+        FROM relationships rel
+        WHERE 1=1${excludePlaceholders('rel.author_id')}
+        GROUP BY rel.institution_id, rel.author_id
+        HAVING ${round9(ownExpr)} >= ?
+      )
+      SELECT DISTINCT r.institution_id AS inst, r.paper_id AS paper
+      FROM relationships r
+      JOIN qualified q ON q.institution_id = r.institution_id AND q.author_id = r.author_id
+    `;
+  } else {
+    sql = `
+      WITH ids AS (SELECT value AS id FROM json_each(?))
+      SELECT DISTINCT a2i.institution_id AS inst, a2i.paper_id AS paper
+      FROM ids JOIN author_institution_paper_facts a2i ON a2i.institution_id = ids.id
+      WHERE 1=1 ${filters}
+    `;
+  }
+  const rows = db.prepare(sql).all(...params) as { inst: string; paper: string }[];
 
   // Pair institutions per paper in JS — far cheaper than a SQL self-join here.
   const byPaper = new Map<string, string[]>();
@@ -191,28 +238,41 @@ router.post('/', express.json({ limit: '512kb' }), async (req, res) => {
     const view = body.view;
     if (view !== 'researcher' && view !== 'institution') throw new InputError('view must be researcher or institution');
     const ids = [...new Set(readBodyStringList(body.ids, 'ids'))];
-    if (ids.length === 0) return res.json({ edges: [] });
+    if (ids.length === 0) return res.set('Cache-Control', 'no-cache').json({ edges: [] });
     if (ids.length > NETWORK_MAX_IDS[view]) throw new InputError(`At most ${NETWORK_MAX_IDS[view]} ids allowed for ${view}`);
     const startYear = asYear(body.start_year, 'start_year');
     const endYear = asYear(body.end_year, 'end_year');
     if (startYear !== undefined && endYear !== undefined && startYear > endYear) {
       throw new InputError('start_year must not be greater than end_year');
     }
+    let metricMode: MetricMode = 'total_count';
+    if (body.metric_mode !== undefined && body.metric_mode !== null) {
+      if (typeof body.metric_mode !== 'string' || !validMetricModes.has(body.metric_mode)) {
+        throw new InputError('Invalid metric_mode');
+      }
+      metricMode = body.metric_mode as MetricMode;
+    }
+    const individualThreshold = body.individual_threshold === undefined || body.individual_threshold === null
+      ? undefined
+      : queryThreshold(body.individual_threshold, 'individual_threshold');
+    const canonicalThreshold = view === 'institution' && metricMode !== 'none' && individualThreshold !== undefined && individualThreshold > 0
+      ? individualThreshold
+      : null;
+    const canonicalMetric = canonicalThreshold !== null ? metricMode : null;
     const topics = readBodyStringList(body.topics, 'topics', 200, true).sort();
     const venues = normalizeVenueFilters(readBodyStringList(body.venues, 'venues', 200)).sort();
     const platforms = readBodyStringList(body.platforms, 'platforms', 200, true).sort();
     const paperQuery = readPaperQuery(body.paper_query);
-    const canonicalPaperQuery = paperQuery ? paperQuery.trim().toLowerCase().replace(/\s+/g, ' ') : null;
+    const paperSet = paperQuery ? await paperSetJson(paperQuery) : null;
 
     const key = createHash('sha1')
-      .update(JSON.stringify([view, [...ids].sort(), startYear, endYear, topics, venues, platforms, canonicalPaperQuery]))
+      .update(JSON.stringify([view, [...ids].sort(), startYear, endYear, topics, venues, platforms, paperSet, canonicalThreshold, canonicalMetric]))
       .digest('hex');
     let payload = networkCache.get(key);
     if (!payload) {
-      const paperSet = paperQuery ? await paperSetJson(paperQuery) : null;
       const edges = view === 'researcher'
         ? researcherEdges(ids, startYear, endYear, topics, venues, paperSet, platforms)
-        : institutionEdges(ids, startYear, endYear, topics, venues, paperSet, platforms);
+        : institutionEdges(ids, startYear, endYear, topics, venues, paperSet, platforms, canonicalThreshold ?? undefined, metricMode);
       const positions = view === 'institution' ? institutionPositions(ids) : undefined;
       payload = await encodeJsonResponseAsync({ edges, positions });
       networkCache.set(key, payload);

@@ -30,17 +30,19 @@ interface TooltipProps {
   contents?: boolean;
   /** 'end' lines the card's right edge up with the trigger's, so it opens leftward like a ? hint. */
   align?: 'center' | 'end';
+  /** Render a `<g>` wrapper instead of `<span>` when wrapping SVG marks. */
+  as?: 'span' | 'g';
 }
 
 /**
  * Opens on mouse hover, keyboard focus and a long press on a touch screen. Drawn on the page body, so scrolling lists and
  * dialogs can't clip it.
  */
-export const Tooltip: React.FC<TooltipProps> = ({ content, children, className = '', contents, align = 'center' }) => {
+export const Tooltip: React.FC<TooltipProps> = ({ content, children, className = '', contents, align = 'center', as = 'span' }) => {
   const [open, setOpen] = useState(false);
   const [place, setPlace] = useState<{ top: number; left: number } | null>(null);
   const [visible, setVisible] = useState(false);
-  const wrapperRef = useRef<HTMLSpanElement>(null);
+  const wrapperRef = useRef<Element | null>(null);
   const cardRef = useRef<HTMLDivElement>(null);
   const timerRef = useRef<number | undefined>(undefined);
   // The press in progress (where it started), and whether it opened the tooltip, so the tap it ends in is not a click.
@@ -106,7 +108,7 @@ export const Tooltip: React.FC<TooltipProps> = ({ content, children, className =
 
   useLayoutEffect(() => {
     if (!open) return;
-    const anchor = contents ? wrapperRef.current?.firstElementChild : wrapperRef.current;
+    const anchor = contents && as !== 'g' ? wrapperRef.current?.firstElementChild : wrapperRef.current;
     const card = cardRef.current;
     if (!anchor || !card) return;
     const a = anchor.getBoundingClientRect();
@@ -139,40 +141,52 @@ export const Tooltip: React.FC<TooltipProps> = ({ content, children, className =
 
   if (content === undefined || content === null || content === '') return <>{children}</>;
 
+  const handlers = {
+    onPointerEnter: (e: React.PointerEvent) => { if (e.pointerType === 'mouse') show(); },
+    // A finger "leaves" as it lifts; a long press closes on its own timer instead.
+    onPointerLeave: (e: React.PointerEvent) => { if (e.pointerType !== 'touch') hide(); },
+    onPointerDown: startPress,
+    onPointerMove: movePress,
+    onPointerUp: endPress,
+    onPointerCancel: cancelPress,
+    // The tap that ends a long press only showed the label: it must not also press the button.
+    onClickCapture: (e: React.MouseEvent) => {
+      if (!longPressedRef.current) return;
+      longPressedRef.current = false;
+      e.preventDefault();
+      e.stopPropagation();
+    },
+    onContextMenu: (e: React.MouseEvent) => { if (pressRef.current || longPressedRef.current) e.preventDefault(); },
+    onFocus: (e: React.FocusEvent) => { if (e.target instanceof Element && e.target.matches(':focus-visible')) show(); },
+    onBlur: hide,
+  };
+  const portal = open && createPortal(
+    <div
+      ref={cardRef}
+      aria-hidden="true"
+      style={{ top: place?.top ?? 0, left: place?.left ?? 0, opacity: visible ? 1 : 0 }}
+      className={`fixed z-[100] w-max max-w-xs pointer-events-none transition-opacity duration-200 ${tooltipCardClass}`}
+    >
+      {content}
+    </div>,
+    document.body,
+  );
+  if (as === 'g') {
+    return (
+      <g ref={node => { wrapperRef.current = node; }} className={className || undefined} {...handlers}>
+        {children}
+        {portal}
+      </g>
+    );
+  }
   return (
     <span
-      ref={wrapperRef}
+      ref={node => { wrapperRef.current = node; }}
       className={contents ? 'contents' : `inline-block max-w-full ${className}`}
-      onPointerEnter={e => { if (e.pointerType === 'mouse') show(); }}
-      // A finger "leaves" as it lifts; a long press closes on its own timer instead.
-      onPointerLeave={e => { if (e.pointerType !== 'touch') hide(); }}
-      onPointerDown={startPress}
-      onPointerMove={movePress}
-      onPointerUp={endPress}
-      onPointerCancel={cancelPress}
-      // The tap that ends a long press only showed the label: it must not also press the button.
-      onClickCapture={e => {
-        if (!longPressedRef.current) return;
-        longPressedRef.current = false;
-        e.preventDefault();
-        e.stopPropagation();
-      }}
-      onContextMenu={e => { if (pressRef.current || longPressedRef.current) e.preventDefault(); }}
-      onFocus={e => { if (e.target.matches(':focus-visible')) show(); }}
-      onBlur={hide}
+      {...handlers}
     >
       {children}
-      {open && createPortal(
-        <div
-          ref={cardRef}
-          aria-hidden="true"
-          style={{ top: place?.top ?? 0, left: place?.left ?? 0, opacity: visible ? 1 : 0 }}
-          className={`fixed z-[100] w-max max-w-xs pointer-events-none transition-opacity duration-200 ${tooltipCardClass}`}
-        >
-          {content}
-        </div>,
-        document.body,
-      )}
+      {portal}
     </span>
   );
 };

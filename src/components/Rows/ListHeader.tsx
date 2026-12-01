@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { ArrowDown, ArrowUp, ChevronsUpDown, HelpCircle } from 'lucide-react';
 import type { MetricMode, SortColumn, SortDirection, ViewMode } from '../../hooks/useExplorerData';
 import type { UrlState } from '../../hooks/urlState';
 import { CONTROL_BUTTON, CONTROL_FOCUS, ControlSelect } from '../ui/Controls';
-import { Tooltip, tooltipCardClass } from '../ui/Tooltip';
+import { HelpHint } from '../ui/HelpHint';
+import { Tooltip } from '../ui/Tooltip';
 import { listColumns, ROW_NUMBER_CLASS } from './utils';
 
 const AFFILIATION_HINT = "The researcher's last known affiliation, from their most recent paper in the dataset";
@@ -45,7 +46,6 @@ interface ListHeaderProps {
 }
 
 export function ListHeader({ viewMode, metricMode, sort, onSort, phoneControls }: ListHeaderProps) {
-  const [isAffiliationHelpOpen, setAffiliationHelpOpen] = useState(false);
   const researcher = viewMode === 'researcher';
   const name = researcher ? 'Researcher' : 'Institution';
   const secondary = researcher ? 'Affiliation' : 'Location';
@@ -60,15 +60,6 @@ export function ListHeader({ viewMode, metricMode, sort, onSort, phoneControls }
     </span>
   );
 
-  useEffect(() => {
-    setAffiliationHelpOpen(false);
-  }, [viewMode, sort.column]);
-
-  const sortBy = (column: SortColumn) => {
-    setAffiliationHelpOpen(false);
-    onSort(column);
-  };
-
   return (
     <>
       <div className="sticky top-0 z-10 hidden h-12 shrink-0 border-b border-outline-variant bg-surface @2xl/results:block">
@@ -77,22 +68,19 @@ export function ListHeader({ viewMode, metricMode, sort, onSort, phoneControls }
           <div role="group" aria-label="List sorting" className={`mx-auto grid h-full w-full max-w-screen-2xl items-center px-6 @5xl/results:px-10 ${columns}`}>
             {rowNumber}
             <div className="flex min-w-0 items-center pr-2">
-              <SortHeading label={name} direction={directionFor('institution')} onClick={() => sortBy('institution')} />
+              <SortHeading label={name} direction={directionFor('institution')} onClick={() => onSort('institution')} />
             </div>
             <div className="flex min-w-0 items-center gap-0.5 pr-2">
-              <SortHeading label={secondary} direction={directionFor('secondary')} onClick={() => sortBy('secondary')} />
+              <SortHeading label={secondary} direction={directionFor('secondary')} onClick={() => onSort('secondary')} />
               {researcher && (
-                <Tooltip contents align="end" content={AFFILIATION_HINT}>
-                  <span tabIndex={0} aria-label={AFFILIATION_HINT}
-                    className={`flex size-6 shrink-0 cursor-help items-center justify-center rounded-full text-on-surface-variant hover:text-primary ${CONTROL_FOCUS}`}>
-                    <HelpCircle className="size-3.5" aria-hidden="true" />
-                  </span>
-                </Tooltip>
+                <HelpHint portal align="right" label="Explain researcher affiliation">
+                  {AFFILIATION_HINT}
+                </HelpHint>
               )}
             </div>
             {count && (
               <div className="flex min-w-0 justify-end">
-                <SortHeading {...count} direction={directionFor('score')} onClick={() => sortBy('score')} />
+                <SortHeading {...count} direction={directionFor('score')} onClick={() => onSort('score')} />
               </div>
             )}
           </div>
@@ -103,27 +91,28 @@ export function ListHeader({ viewMode, metricMode, sort, onSort, phoneControls }
         className={`sticky top-0 z-10 grid min-h-12 shrink-0 items-center border-b border-outline-variant bg-surface px-4 py-2 @2xl/results:hidden ${columns}`}>
         {rowNumber}
         <div className="flex min-w-0 items-center gap-1.5">
-          <ControlSelect aria-label="Sort by" value={sort.column} onChange={event => sortBy(event.target.value as SortColumn)}>
+          <ControlSelect aria-label="Sort by" value={sort.column} onChange={event => onSort(event.target.value as SortColumn)}>
             <option value="institution">{name}</option>
             <option value="secondary">{secondary}</option>
             {count && <option value="score">Count</option>}
           </ControlSelect>
-          <button type="button" onClick={() => sortBy(sort.column)} className={`${CONTROL_BUTTON} shrink-0`}
+          <button type="button" onClick={() => onSort(sort.column)} className={`${CONTROL_BUTTON} shrink-0`}
             aria-label={sort.direction === 'desc' ? 'Sorted descending. Switch to ascending' : 'Sorted ascending. Switch to descending'}>
             <DirectionIcon className="size-3.5 text-primary" aria-hidden="true" />
           </button>
           {researcher && sort.column === 'secondary' && (
-            <>
-              <button type="button" onClick={() => setAffiliationHelpOpen(open => !open)} className={`${CONTROL_BUTTON} shrink-0`}
-                aria-expanded={isAffiliationHelpOpen} aria-label="Explain researcher affiliation">
-                <HelpCircle className="size-3.5" aria-hidden="true" />
-              </button>
-              {isAffiliationHelpOpen && (
-                <div className={`absolute right-4 top-full z-50 mt-2 w-64 max-w-[calc(100vw-2rem)] ${tooltipCardClass}`}>
-                  {AFFILIATION_HINT}
-                </div>
+            <HelpHint
+              portal
+              align="right"
+              label="Explain researcher affiliation"
+              trigger={(
+                <span className={`${CONTROL_BUTTON} shrink-0`}>
+                  <HelpCircle className="size-3.5" aria-hidden="true" />
+                </span>
               )}
-            </>
+            >
+              {AFFILIATION_HINT}
+            </HelpHint>
           )}
           {phoneControls && <div className="ml-auto flex shrink-0 items-center gap-1.5 md:hidden">{phoneControls}</div>}
         </div>
