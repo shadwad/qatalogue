@@ -95,6 +95,7 @@ export function useNetworkMap({
 
   return {
     landFailed,
+    regions,
     projection,
     frameKey,
     worldBoxRef,

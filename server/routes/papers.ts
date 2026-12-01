@@ -2,7 +2,7 @@ import express from 'express';
 import { getDb } from '../services/db';
 import { excludePlaceholders } from '../services/placeholders';
 import { sendCachedDetailAsync, sendDetailFromCacheAsync } from '../services/cache';
-import { InputError, queryId, round9, sendError } from '../services/utils';
+import { InputError, queryId, round9, sendError, UNAFFILIATED_INST_ID } from '../services/utils';
 import { addPaging, canonicalListFilterKey, readListFilters } from '../services/listFilters';
 import { addFactFilters, authorInstLocationPredicate } from '../services/paperFilters';
 
@@ -75,6 +75,30 @@ router.get('/', async (req, res) => {
       researcherQuery = addPaging(researcherQuery, researcherParams, f);
       const researcherPapers = db.prepare(researcherQuery).all(...researcherParams) as PaperRow[];
       return await sendCachedDetailAsync(req, res, { papers: researcherPapers }, cacheKey);
+    }
+
+    if (instId === UNAFFILIATED_INST_ID) {
+      if (!authorId || (f.locations.length > 0 && !f.locations.includes(''))) {
+        return await sendCachedDetailAsync(req, res, { papers: [] }, cacheKey);
+      }
+      const unaffParams: unknown[] = [authorId];
+      let unaffQuery = `
+        SELECT p.*, apf.fractional_share AS score_share, apf.canonical_author_count AS canonical_author_count
+        FROM paper_facts p
+        JOIN author_paper_facts apf ON apf.paper_id = p.paper_id
+        WHERE apf.author_id = ?${excludePlaceholders('apf.author_id')}
+          AND NOT EXISTS (
+            SELECT 1 FROM author_institution_paper_facts a2i
+            WHERE a2i.paper_id = p.paper_id AND a2i.author_id = apf.author_id
+          )
+      `;
+      unaffQuery = addFactFilters(unaffQuery, unaffParams, { ...f, locations: [] }, 'p', () => '1=1');
+      unaffQuery += f.metricMode === 'total_count' || f.metricMode === 'none'
+        ? ' ORDER BY p.year DESC, p.paper_id'
+        : ` ORDER BY p.year DESC, ${round9('apf.fractional_share')} DESC, p.paper_id`;
+      unaffQuery = addPaging(unaffQuery, unaffParams, f);
+      const unaffPapers = db.prepare(unaffQuery).all(...unaffParams) as PaperRow[];
+      return await sendCachedDetailAsync(req, res, { papers: unaffPapers }, cacheKey);
     }
 
     const scoreExpr = f.metricMode === 'frac_count'

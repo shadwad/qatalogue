@@ -132,4 +132,4 @@ export function readEntities(value: unknown): EntityQuery[] {
 /** A condition on `paper_facts f` keeping one entity's papers; takes the entity's id as its parameter. */
 export const papersOfEntity = (kind: EntityQuery['kind']) => kind === 'institution'
   ? 'AND f.paper_id IN (SELECT paper_id FROM author_institution_paper_facts WHERE institution_id = ?)'
-  : `AND f.paper_id IN (SELECT paper_id FROM author_paper_facts WHERE author_id = ?${excludePlaceholders('author_id')})`;
+  : `AND f.paper_id IN (SELECT apf.paper_id FROM author_paper_facts apf WHERE apf.author_id = ?${excludePlaceholders('apf.author_id')})`;

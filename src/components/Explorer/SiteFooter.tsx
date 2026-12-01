@@ -1,5 +1,6 @@
-import React, { lazy, Suspense, useState } from 'react';
+import React, { lazy, useState } from 'react';
 import { ExternalLink } from 'lucide-react';
+import { ModalBoundary } from '../Modals/ModalBoundary';
 import { CONTROL_FOCUS } from '../ui/Controls';
 import { mailto } from '../../config/correctionLink';
 import { SITE_CONFIG, type SiteConfig } from '../../config/siteConfig';
@@ -92,10 +93,12 @@ export function SiteCredit({
           {item}
         </React.Fragment>
       ))}
-      <Suspense fallback={null}>
-        {open === 'license' && <LicenseModal onClose={close} />}
-        {activeModal && <activeModal.Component onClose={close} />}
-      </Suspense>
+      {(open === 'license' || activeModal) && (
+        <ModalBoundary key={open} title={open === 'license' ? 'License' : activeModal!.label} onClose={close}>
+          {open === 'license' && <LicenseModal onClose={close} />}
+          {activeModal && <activeModal.Component onClose={close} />}
+        </ModalBoundary>
+      )}
     </div>
   );
 }

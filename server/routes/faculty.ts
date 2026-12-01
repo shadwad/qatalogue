@@ -45,12 +45,15 @@ router.get('/', async (req, res) => {
     query += `
       GROUP BY a2i.author_id
     `;
-    if (f.individualThreshold !== undefined) {
+    if (f.metricMode !== 'none' && f.individualThreshold !== undefined) {
       query += ` HAVING ${round9(metricExpr)} >= ?`;
       params.push(f.individualThreshold);
     }
+    const orderBy = f.metricMode === 'none'
+      ? 'author_name COLLATE NOCASE ASC, a2i.author_id'
+      : `${round9(metricExpr)} DESC, a2i.author_id`;
     query += `
-      ORDER BY ${round9(metricExpr)} DESC, a2i.author_id
+      ORDER BY ${orderBy}
     `;
     query = addPaging(query, params, f);
 

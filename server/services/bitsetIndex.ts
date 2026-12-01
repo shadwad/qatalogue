@@ -122,16 +122,25 @@ export function getBitsetIndex(): BitsetIndex {
     if (idx !== undefined) setBit(getOrCreateBitset(byPlatform, r.platform_id, words), idx);
   }
 
+  const papersWithLoc = new Uint32Array(words);
   const locRows = db.prepare('SELECT DISTINCT paper_id, location_code AS code FROM author_institution_paper_facts')
     .all() as Array<{ paper_id: string; code: string | null }>;
   for (const r of locRows) {
     const idx = paperIndex.get(r.paper_id);
     if (idx === undefined) continue;
+    setBit(papersWithLoc, idx);
     const code = String(r.code ?? '').trim().toUpperCase();
     setBit(getOrCreateBitset(byLocationCode, code, words), idx);
     const { location, region } = locationDetails(r.code);
     setBit(getOrCreateBitset(byLocationName, location, words), idx);
     setBit(getOrCreateBitset(byRegion, region || 'Global', words), idx);
+  }
+  // Unaffiliated papers have no author_institution_paper_facts rows and map to Global -> Unknown.
+  for (let i = 0; i < n; i++) {
+    if ((papersWithLoc[i >>> 5] & (1 << (i & 31))) !== 0) continue;
+    setBit(getOrCreateBitset(byLocationCode, '', words), i);
+    setBit(getOrCreateBitset(byLocationName, 'Unknown', words), i);
+    setBit(getOrCreateBitset(byRegion, 'Global', words), i);
   }
 
   cachedIndex = {
@@ -223,6 +232,17 @@ export function buildFilterBitset(
   }
 
   return mask;
+}
+
+/** Paper-index bitmask matching any of `locations` (normalized codes, including '' for Unknown/unaffiliated). */
+export function locationPaperMask(locations: readonly string[]): { idx: BitsetIndex; mask: Uint32Array } {
+  const idx = getBitsetIndex();
+  const mask = new Uint32Array(idx.words);
+  for (const loc of locations) {
+    const bits = idx.byLocationCode.get(loc);
+    if (bits) orInto(mask, bits);
+  }
+  return { idx, mask };
 }
 
 /** Extract all matching `paper_id`s from a bitset via fast lowest-set-bit scanning. */

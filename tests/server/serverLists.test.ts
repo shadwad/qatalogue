@@ -213,3 +213,27 @@ test('pipeline default summaries match server entry lists and serve.db generated
     fs.rmSync(scratch, { recursive: true, force: true });
   }
 });
+
+test('placeholder SQL helpers reject unqualified column names', async () => {
+  const { namedCondition, excludePlaceholders, namedAuthorCount } = await import('../../server/services/placeholders');
+  for (const fn of [namedCondition, excludePlaceholders, namedAuthorCount]) {
+    assert.throws(() => fn('author_id'), /table-qualified column/);
+  }
+});
+
+test('institution individual_threshold excludes placeholders while keeping qualifying researchers', { skip: Boolean(process.env.LIST_CHECK_DB) }, async () => {
+  const lists = await import('../../server/services/entryLists');
+  const { readListFilters } = await import('../../server/services/listFilters');
+  const summary = (rows: readonly InstitutionEntry[]) =>
+    rows.map(r => [r.institution_id, r9(r.total_fractional_score), r.paper_count, r.core_faculty_count]);
+
+  const cases: Array<[Record<string, string>, unknown[][]]> = [
+    [{ metric_mode: 'total_count', individual_threshold: '1' }, [['I1', 2, 2, 2], ['I2', 2, 2, 2], ['I4', 2, 2, 2]]],
+    [{ metric_mode: 'total_count', individual_threshold: '2' }, [['I1', 2, 2, 1]]],
+    [{ metric_mode: 'frac_count', individual_threshold: '0.5' }, [['I4', 1, 2, 2], ['I1', 0.833333333, 2, 1], ['I2', 0.5, 1, 1]]],
+    [{ metric_mode: 'adj_frac_count', individual_threshold: '0.5' }, [['I1', 0.583333333, 2, 1], ['I2', 0.5, 1, 1], ['I4', 0.5, 1, 1]]],
+  ];
+  for (const [query, expected] of cases) {
+    assert.deepEqual(summary(lists.institutionList(await readListFilters(query))), expected, JSON.stringify(query));
+  }
+});

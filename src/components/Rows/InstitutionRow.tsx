@@ -1,7 +1,13 @@
 import React, { useCallback } from 'react';
 import type { FacultyResponse, InstitutionEntry } from '../../types';
 import { EntityRow, type RowChildItem } from './EntityRow';
-import { buildDetailUrl, fetchDetail, getAuthorLink, getInstitutionLink, type DetailFilterParams } from './utils';
+import {
+  buildDetailUrl,
+  fetchDetailWithStatus,
+  getAuthorLink,
+  getInstitutionLink,
+  type DetailFilterParams,
+} from './utils';
 
 interface InstitutionRowProps {
   inst: InstitutionEntry;
@@ -18,16 +24,20 @@ export const InstitutionRow: React.FC<InstitutionRowProps> = React.memo(({
 }) => {
   const uniqueKey = inst.institution_id || inst.institution_name;
 
-  const fetchChildren = useCallback(async (filters: DetailFilterParams, signal: AbortSignal): Promise<RowChildItem[]> => {
+  const fetchChildren = useCallback(async (
+    filters: DetailFilterParams,
+    signal: AbortSignal,
+  ): Promise<{ items: RowChildItem[]; cached: boolean }> => {
     const requestUrl = buildDetailUrl('/api/faculty', { inst_id: inst.institution_id }, filters, true);
-    const json = await fetchDetail<FacultyResponse>(requestUrl, signal);
-    return (Array.isArray(json.faculty) ? json.faculty : []).map(f => ({
+    const { data: json, cached } = await fetchDetailWithStatus<FacultyResponse>(requestUrl, signal);
+    const items = (Array.isArray(json.faculty) ? json.faculty : []).map(f => ({
       id: f.author_id,
       name: f.author_name ?? f.author_id,
       link: getAuthorLink(f),
-      profileLabel: 'author',
+      profileLabel: 'author' as const,
       score: Number(f.fractional_score),
     }));
+    return { items, cached };
   }, [inst.institution_id]);
 
   const buildPapersUrl = useCallback(

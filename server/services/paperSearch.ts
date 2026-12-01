@@ -7,16 +7,17 @@
  * Calibrated query-standardized z-score gating (`z_i = (s_i - mu_q) / sigma_q`, `zGap = zBest - z_i`) replaces
  * fixed additive cosine gaps on full corpora (with raw cosine fallback on tiny <10-paper fixtures):
  *   - pasted full title in title                                             (pinned to top)
- *   - query phrase in title / abstract / keywords / curated topics           and zGap <= 4.5
+ *   - query phrase in title / abstract / keywords                             and zGap <= 4.5
  *   - title or keywords contain every query word                             and zGap <= 3.8
  *   - paper text contains every query word                                   and zGap <= 2.6
- *   - dense meaning alone: zBest >= 3.5, best >= 0.55, and zGap <= 1.1
+ *   - dense meaning alone: zBest >= 3.5, best >= 0.66, and zGap <= 1.1
  * Papers without vectors never get a free gap = 0 bypass; when dense vectors are active they require
  * strong lexical evidence (pinned, phrase, or title/keywords) and are never marked `meaning: true`.
  */
 import fs from 'fs';
 import path from 'path';
 import { LRUCache } from 'lru-cache';
+import { locationPaperMask } from './bitsetIndex';
 import { databaseGeneration, getDb, onDatabaseChange } from './db';
 import { publicDirectory, UnavailableError } from './utils';
 import { embedQuery, embeddingConfig, embeddingId } from './embedder';
@@ -24,18 +25,18 @@ import { parseVectorTransform, type VectorTransformConfig } from './vectorTransf
 import { syncSearchWorkerIndex, workerScoreIndex } from './searchWorkerClient';
 
 const RAW_RULES = { phraseGap: 0.22, titleKeywordsGap: 0.19, allWordsGap: 0.12, meaningGap: 0.05, meaningFloor: 0.70, rrfK: 60 };
-const Z_RULES = { minCorpus: 50, minStd: 1e-4, phraseZGap: 4.5, titleKeywordsZGap: 3.8, allWordsZGap: 2.6, meaningZGap: 1.1, meaningZFloor: 3.5, meaningRawFloor: 0.55 };
+const Z_RULES = { minCorpus: 50, minStd: 1e-4, phraseZGap: 4.5, titleKeywordsZGap: 3.8, allWordsZGap: 2.6, meaningZGap: 1.1, meaningZFloor: 3.5, meaningRawFloor: 0.66 };
 
 const STOP = new Set(['a', 'an', 'and', 'are', 'as', 'at', 'be', 'by', 'can', 'do', 'does', 'for', 'from', 'how', 'in', 'into',
   'is', 'it', 'its', 'of', 'on', 'or', 'that', 'the', 'their', 'this', 'to', 'using', 'via', 'what', 'when', 'which', 'with']);
 const MAX_QUERY_TERMS = 12;
 
-const acronyms: Record<string, string> = (() => {
-  const out: Record<string, string> = Object.create(null);
+const acronyms: Record<string, { label: string; expansion: string }> = (() => {
+  const out: Record<string, { label: string; expansion: string }> = Object.create(null);
   try {
     const raw = JSON.parse(fs.readFileSync(path.join(publicDirectory, 'config', 'search_acronyms.json'), 'utf8')) as Record<string, unknown>;
     for (const [k, v] of Object.entries(raw)) {
-      if (!k.startsWith('_')) out[k.toLowerCase()] = String(v);
+      if (!k.startsWith('_')) out[k.toLowerCase()] = { label: k, expansion: String(v) };
     }
   } catch { /* search_acronyms.json is optional */ }
   return out;
@@ -68,6 +69,7 @@ let queryEmbedderOverride: ((text: string) => Promise<Float32Array | null>) | nu
 export function _setQueryEmbedderForTests(fn: ((text: string) => Promise<Float32Array | null>) | null): void {
   queryEmbedderOverride = fn;
   analysisCache.clear();
+  inFlightAnalyses.clear();
 }
 
 function allocBuffer(byteLength: number): { buf: SharedArrayBuffer | ArrayBuffer; shared: boolean } {
@@ -143,23 +145,32 @@ interface ParsedQuery { terms: string[]; allTokens: string[]; expansions: { acro
 function parse(q: string): ParsedQuery {
   const allTokens = tokens(q).slice(0, 40);
   const terms = [...new Set(allTokens.filter(t => !STOP.has(t)))].slice(0, MAX_QUERY_TERMS);
-  const expansions = terms.filter(t => acronyms[t]).map(t => ({ acronym: t.toUpperCase(), expansion: acronyms[t] }));
+  const expansions = terms.filter(t => acronyms[t]).map(t => ({ acronym: acronyms[t].label, expansion: acronyms[t].expansion }));
   const denseText = expansions.length ? `${q.trim()} (${expansions.map(e => e.expansion).join('; ')})` : q.trim();
   return { terms, allTokens, expansions, denseText };
 }
 
 /** FTS5 expression for one query term: the word, or the word OR its acronym expansion as a phrase. */
 const termExpr = (t: string) => {
-  const alt = acronyms[t] ? tokens(acronyms[t]) : [];
+  const alt = acronyms[t] ? tokens(acronyms[t].expansion) : [];
   return alt.length ? `(${quote([t])} OR ${quote(alt)})` : quote([t]);
 };
+
+/** Trims only leading/trailing stopwords so interior stopwords and repeated tokens remain intact for exact phrases. */
+function phraseTokensOf(allTokens: readonly string[]): string[] {
+  let start = 0;
+  let end = allTokens.length;
+  while (start < end && STOP.has(allTokens[start])) start++;
+  while (end > start && STOP.has(allTokens[end - 1])) end--;
+  return allTokens.slice(start, Math.min(end, start + 16));
+}
 
 /** The query as a phrase; with acronyms, every acronym/expansion variant (at most 2 acronyms are varied). */
 function phraseExpr(terms: string[]): string {
   let variants: string[][] = [[]];
   let varied = 0;
   for (const t of terms) {
-    const parsedAlt = acronyms[t] && varied < 2 ? tokens(acronyms[t]) : [];
+    const parsedAlt = acronyms[t] && varied < 2 ? tokens(acronyms[t].expansion) : [];
     const alt = parsedAlt.length ? parsedAlt : null;
     if (alt) varied++;
     variants = variants.flatMap(v => (alt ? [[...v, t], [...v, ...alt]] : [[...v, t]]));
@@ -173,12 +184,14 @@ export interface Match { row: number; reasons: string[]; meaning: boolean; pinne
 export interface Analysis { terms: string[]; expansions: ParsedQuery['expansions']; matches: Match[]; bestScore: number; papers?: readonly PaperMeta[]; idsJson?: string }
 
 const analysisCache = new LRUCache<string, Analysis>({ max: 300, ttl: 30 * 60 * 1000 });
+const inFlightAnalyses = new Map<string, Promise<Analysis>>();
 
 // A replaced database means new papers, rows and vectors: drop the index and every analysis, and load the new index
 // in the background so the first search after a rebuild does not wait for it.
 onDatabaseChange(() => {
   index = null;
   analysisCache.clear();
+  inFlightAnalyses.clear();
   setImmediate(warmPaperSearch);
 });
 
@@ -188,172 +201,189 @@ export function analyse(rawQuery: string): Promise<Analysis> {
 
 async function runAnalysis(rawQuery: string, allowRetry: boolean): Promise<Analysis> {
   // Check for a swapped serve.db before reading analysisCache or the cached index so FTS rowids never mix across generations.
-  databaseGeneration();
+  const gen = databaseGeneration();
   const key = rawQuery.trim().toLowerCase().replace(/\s+/g, ' ');
   const cached = analysisCache.get(key);
   if (cached) return cached;
-  const idx = loadIndex();
-  const gen = idx.generation;
-  const pq = parse(rawQuery);
-  if (!pq.terms.length) return { terms: [], expansions: [], matches: [], bestScore: 0 };
 
-  const db = getDb();
-  // A query FTS5 cannot parse matches nothing; any other error (missing table, damaged index) is a real failure.
-  const malformed = (error: unknown) => {
-    const message = error instanceof Error ? error.message : String(error);
-    return /fts5: syntax error|unterminated string|no such column/i.test(message);
-  };
-  const matchStmt = db.prepare('SELECT rowid AS r FROM paper_search WHERE paper_search MATCH ?');
-  const rowsOf = (expr: string): Set<number> => {
-    try {
-      return new Set((matchStmt.all(expr) as { r: number }[]).map(x => x.r));
-    } catch (error) {
-      if (malformed(error)) return new Set();
-      throw error;
-    }
-  };
+  const flightKey = `${gen}\u0000${key}`;
+  const inFlight = inFlightAnalyses.get(flightKey);
+  if (inFlight) return inFlight;
 
-  // Single ranked AND query captures all allWords hits with exact BM25 rank (never truncated by OR LIMIT 2000).
-  const all = pq.terms.map(termExpr).join(' AND ');
-  const allWords = new Set<number>();
-  const bm25Rank = new Map<number, number>();
-  try {
-    const rankedAll = db.prepare(
-      'SELECT rowid AS r FROM paper_search WHERE paper_search MATCH ? ORDER BY bm25(paper_search, 4.0, 1.0, 2.0, 1.0)',
-    ).all(all) as { r: number }[];
-    rankedAll.forEach((x, r) => {
-      allWords.add(x.r);
-      bm25Rank.set(x.r, r);
-    });
-  } catch (error) {
-    if (!malformed(error)) throw error;
-  }
+  const promise = (async (): Promise<Analysis> => {
+    const idx = loadIndex();
+    const activeGen = idx.generation;
+    const pq = parse(rawQuery);
+    if (!pq.terms.length) return { terms: [], expansions: [], matches: [], bestScore: 0 };
 
-  const singleTerm = pq.terms.length === 1;
-  const phrase = singleTerm ? allWords : (allWords.size ? rowsOf(phraseExpr(pq.terms)) : EMPTY_ROW_SET);
-  const inTitle = allWords.size ? rowsOf(`{title} : (${all})`) : EMPTY_ROW_SET;
-  const inKeywords = allWords.size ? rowsOf(`{keywords} : (${all})`) : EMPTY_ROW_SET;
-  const inAbstract = allWords.size ? rowsOf(`{abstract} : (${all})`) : EMPTY_ROW_SET;
-  const inTopics = allWords.size ? rowsOf(`{concepts} : (${all})`) : EMPTY_ROW_SET;
-  const titleKeywords = !allWords.size
-    ? EMPTY_ROW_SET
-    : singleTerm
-      ? new Set([...inTitle, ...inKeywords])
-      : rowsOf(`{title keywords} : (${all})`);
-  const pinned = pq.allTokens.length >= 4 && inTitle.size ? rowsOf(`{title} : ${quote(pq.allTokens)}`) : EMPTY_ROW_SET;
-
-  // Meaning: embed query + score int8 vectors off the event loop in searchWorker; fall back to lexical FTS if unavailable.
-  let qv: Float32Array | null = null;
-  try {
-    qv = queryEmbedderOverride ? await queryEmbedderOverride(pq.denseText) : await embedQuery(pq.denseText);
-  } catch (error) {
-    console.warn('Query embedder unavailable; falling back to keyword search:', error instanceof Error ? error.message : error);
-  }
-  if (databaseGeneration() !== gen && allowRetry) {
-    return runAnalysis(rawQuery, false);
-  }
-
-  const { n, hasVec } = idx;
-  const dense = qv
-    ? await workerScoreIndex(idx, qv)
-    : { scores: new Float32Array(n).fill(-1), best: -1, mean: 0, std: 0, count: 0 };
-  if (databaseGeneration() !== gen && allowRetry) {
-    return runAnalysis(rawQuery, false);
-  }
-  const { scores, best, mean: denseMean, std: denseStd, count: denseCount } = dense;
-  const useZGate = Boolean(qv) && denseCount >= Z_RULES.minCorpus && denseStd > Z_RULES.minStd;
-  const zBest = useZGate ? (best - denseMean) / denseStd : 0;
-
-  const matched: { i: number; m: Match }[] = [];
-  let hasMeaningOnly = false;
-  for (let i = 0; i < n; i++) {
-    const row = i + 1;
-    const isPinned = pinned.has(row);
-    const hasPhrase = phrase.has(row);
-    const hasTitleKw = titleKeywords.has(row);
-    const hasAll = allWords.has(row);
-    const hasScore = Boolean(qv) && hasVec[i] === 1 && denseCount > 0;
-
-    let meaningHit = false;
-    let phrasePass = false;
-    let titleKwPass = false;
-    let allWordsPass = false;
-
-    if (!qv) {
-      // Offline lexical-only mode: no meaning matches, all exact lexical matches accepted.
-      phrasePass = hasPhrase;
-      titleKwPass = hasTitleKw;
-      allWordsPass = hasAll;
-    } else if (hasScore) {
-      if (useZGate) {
-        const z = (scores[i] - denseMean) / denseStd;
-        const zGap = zBest - z;
-        meaningHit = zBest >= Z_RULES.meaningZFloor && best >= Z_RULES.meaningRawFloor && zGap <= Z_RULES.meaningZGap;
-        phrasePass = hasPhrase && zGap <= Z_RULES.phraseZGap;
-        titleKwPass = hasTitleKw && zGap <= Z_RULES.titleKeywordsZGap;
-        allWordsPass = hasAll && zGap <= Z_RULES.allWordsZGap;
-      } else {
-        const gap = best - scores[i];
-        meaningHit = best >= RAW_RULES.meaningFloor && gap <= RAW_RULES.meaningGap;
-        phrasePass = hasPhrase && gap <= RAW_RULES.phraseGap;
-        titleKwPass = hasTitleKw && gap <= RAW_RULES.titleKeywordsGap;
-        allWordsPass = hasAll && gap <= RAW_RULES.allWordsGap;
+    const db = getDb();
+    // A query FTS5 cannot parse matches nothing; any other error (missing table, damaged index) is a real failure.
+    const malformed = (error: unknown) => {
+      const message = error instanceof Error ? error.message : String(error);
+      return /fts5: syntax error|unterminated string|no such column/i.test(message);
+    };
+    const matchStmt = db.prepare('SELECT rowid AS r FROM paper_search WHERE paper_search MATCH ?');
+    const rowsOf = (expr: string): Set<number> => {
+      try {
+        return new Set((matchStmt.all(expr) as { r: number }[]).map(x => x.r));
+      } catch (error) {
+        if (malformed(error)) return new Set();
+        throw error;
       }
-    } else {
-      // Paper lacks an embedding while dense search is active: never bypass allWords with a fake gap = 0,
-      // and never mark as meaning-matched; only strong lexical matches (pinned, phrase, title/keywords) pass.
-      phrasePass = hasPhrase;
-      titleKwPass = hasTitleKw;
-      allWordsPass = false;
-    }
+    };
 
-    const lexicalHit = isPinned || phrasePass || titleKwPass || allWordsPass;
-    if (!lexicalHit && !meaningHit) continue;
-
-    const reasons: string[] = [];
-    if (inTitle.has(row)) reasons.push('title');
-    if (inKeywords.has(row)) reasons.push('keywords');
-    if (inAbstract.has(row)) reasons.push('abstract');
-    if (inTopics.has(row)) reasons.push('topics');
-    if (!reasons.length && lexicalHit) reasons.push('text');
-
-    const meaningOnly = Boolean(qv) && meaningHit && !lexicalHit;
-    if (meaningOnly) hasMeaningOnly = true;
-    matched.push({ i, m: { row, reasons, meaning: meaningOnly, pinned: isPinned } });
-  }
-
-  // Only run the broad OR BM25 query when multi-term meaning-only hits exist that lack an AND BM25 rank.
-  if (hasMeaningOnly && !singleTerm) {
-    const anyExpr = pq.terms.map(termExpr).join(' OR ');
-    const baseOffset = bm25Rank.size;
+    // Single ranked AND query captures all allWords hits with exact BM25 rank (never truncated by OR LIMIT 2000).
+    const all = pq.terms.map(termExpr).join(' AND ');
+    const allWords = new Set<number>();
+    const bm25Rank = new Map<number, number>();
     try {
-      const orRows = db.prepare(
-        'SELECT rowid AS r FROM paper_search WHERE paper_search MATCH ? ORDER BY bm25(paper_search, 4.0, 1.0, 2.0, 1.0) LIMIT 2000',
-      ).all(anyExpr) as { r: number }[];
-      let nextRank = baseOffset;
-      for (const x of orRows) {
-        if (!bm25Rank.has(x.r)) bm25Rank.set(x.r, nextRank++);
-      }
+      const rankedAll = db.prepare(
+        'SELECT rowid AS r FROM paper_search WHERE paper_search MATCH ? ORDER BY bm25(paper_search, 4.0, 1.0, 2.0, 1.0)',
+      ).all(all) as { r: number }[];
+      rankedAll.forEach((x, r) => {
+        allWords.add(x.r);
+        bm25Rank.set(x.r, r);
+      });
     } catch (error) {
       if (!malformed(error)) throw error;
     }
-  }
 
-  // Order: pinned titles first, then reciprocal rank fusion of dense and lexical rankings (or lexical rank when offline).
-  const byDense = [...matched].sort((a, b) => scores[b.i] - scores[a.i]);
-  const denseRank = new Map(byDense.map((x, r) => [x.i, r]));
-  const byLex = matched.filter(x => bm25Rank.has(x.m.row)).sort((a, b) => bm25Rank.get(a.m.row)! - bm25Rank.get(b.m.row)!);
-  const lexRank = new Map(byLex.map((x, r) => [x.m.row, r]));
-  const fused = (x: { i: number; m: Match }) => (qv && hasVec[x.i] ? 1 / (RAW_RULES.rrfK + 1 + denseRank.get(x.i)!) : 0)
-    + (lexRank.has(x.m.row) ? 1 / (RAW_RULES.rrfK + 1 + lexRank.get(x.m.row)!) : 0);
-  matched.sort((a, b) => Number(b.m.pinned) - Number(a.m.pinned) || fused(b) - fused(a) || a.m.row - b.m.row);
+    const singleTerm = pq.terms.length === 1;
+    const phraseTokens = phraseTokensOf(pq.allTokens);
+    const phrase = singleTerm
+      ? allWords
+      : (allWords.size && phraseTokens.length >= 2
+        ? rowsOf(`{title abstract keywords} : (${phraseExpr(phraseTokens)})`)
+        : EMPTY_ROW_SET);
+    const inTitle = allWords.size ? rowsOf(`{title} : (${all})`) : EMPTY_ROW_SET;
+    const inKeywords = allWords.size ? rowsOf(`{keywords} : (${all})`) : EMPTY_ROW_SET;
+    const inAbstract = allWords.size ? rowsOf(`{abstract} : (${all})`) : EMPTY_ROW_SET;
+    const inTopics = allWords.size ? rowsOf(`{concepts} : (${all})`) : EMPTY_ROW_SET;
+    const titleKeywords = !allWords.size
+      ? EMPTY_ROW_SET
+      : singleTerm
+        ? new Set([...inTitle, ...inKeywords])
+        : rowsOf(`{title keywords} : (${all})`);
+    const pinned = pq.allTokens.length >= 4 && inTitle.size ? rowsOf(`{title} : ${quote(pq.allTokens)}`) : EMPTY_ROW_SET;
 
-  const result: Analysis = { terms: pq.terms, expansions: pq.expansions, matches: matched.map(x => x.m), bestScore: best, papers: idx.papers };
-  if (qv && databaseGeneration() === gen) analysisCache.set(key, result);
-  return result;
+    // Meaning: embed query + score int8 vectors off the event loop in searchWorker; fall back to lexical FTS if unavailable.
+    let qv: Float32Array | null = null;
+    try {
+      qv = queryEmbedderOverride ? await queryEmbedderOverride(pq.denseText) : await embedQuery(pq.denseText);
+    } catch (error) {
+      console.warn('Query embedder unavailable; falling back to keyword search:', error instanceof Error ? error.message : error);
+    }
+    if (databaseGeneration() !== activeGen && allowRetry) {
+      return runAnalysis(rawQuery, false);
+    }
+
+    const { n, hasVec } = idx;
+    const dense = qv
+      ? await workerScoreIndex(idx, qv)
+      : { scores: new Float32Array(n).fill(-1), best: -1, mean: 0, std: 0, count: 0 };
+    if (databaseGeneration() !== activeGen && allowRetry) {
+      return runAnalysis(rawQuery, false);
+    }
+    const { scores, best, mean: denseMean, std: denseStd, count: denseCount } = dense;
+    const useZGate = Boolean(qv) && denseCount >= Z_RULES.minCorpus && denseStd > Z_RULES.minStd;
+    const zBest = useZGate ? (best - denseMean) / denseStd : 0;
+
+    const matched: { i: number; m: Match }[] = [];
+    let hasMeaningOnly = false;
+    for (let i = 0; i < n; i++) {
+      const row = i + 1;
+      const isPinned = pinned.has(row);
+      const hasPhrase = phrase.has(row);
+      const hasTitleKw = titleKeywords.has(row);
+      const hasAll = allWords.has(row);
+      const hasScore = Boolean(qv) && hasVec[i] === 1 && denseCount > 0;
+
+      let meaningHit = false;
+      let phrasePass = false;
+      let titleKwPass = false;
+      let allWordsPass = false;
+
+      if (!qv) {
+        // Offline lexical-only mode: no meaning matches, all exact lexical matches accepted.
+        phrasePass = hasPhrase;
+        titleKwPass = hasTitleKw;
+        allWordsPass = hasAll;
+      } else if (hasScore) {
+        if (useZGate) {
+          const z = (scores[i] - denseMean) / denseStd;
+          const zGap = zBest - z;
+          meaningHit = zBest >= Z_RULES.meaningZFloor && best >= Z_RULES.meaningRawFloor && zGap <= Z_RULES.meaningZGap;
+          phrasePass = hasPhrase && zGap <= Z_RULES.phraseZGap;
+          titleKwPass = hasTitleKw && zGap <= Z_RULES.titleKeywordsZGap;
+          allWordsPass = hasAll && zGap <= Z_RULES.allWordsZGap;
+        } else {
+          const gap = best - scores[i];
+          meaningHit = best >= RAW_RULES.meaningFloor && gap <= RAW_RULES.meaningGap;
+          phrasePass = hasPhrase && gap <= RAW_RULES.phraseGap;
+          titleKwPass = hasTitleKw && gap <= RAW_RULES.titleKeywordsGap;
+          allWordsPass = hasAll && gap <= RAW_RULES.allWordsGap;
+        }
+      } else {
+        // Paper lacks an embedding while dense search is active: never bypass allWords with a fake gap = 0,
+        // and never mark as meaning-matched; only strong lexical matches (pinned, phrase, title/keywords) pass.
+        phrasePass = hasPhrase;
+        titleKwPass = hasTitleKw;
+        allWordsPass = false;
+      }
+
+      const lexicalHit = isPinned || phrasePass || titleKwPass || allWordsPass;
+      if (!lexicalHit && !meaningHit) continue;
+
+      const reasons: string[] = [];
+      if (inTitle.has(row)) reasons.push('title');
+      if (inKeywords.has(row)) reasons.push('keywords');
+      if (inAbstract.has(row)) reasons.push('abstract');
+      if (inTopics.has(row)) reasons.push('topics');
+      if (!reasons.length && lexicalHit) reasons.push('text');
+
+      const meaningOnly = Boolean(qv) && meaningHit && !lexicalHit;
+      if (meaningOnly) hasMeaningOnly = true;
+      matched.push({ i, m: { row, reasons, meaning: meaningOnly, pinned: isPinned } });
+    }
+
+    // Only run the broad OR BM25 query when multi-term meaning-only hits exist that lack an AND BM25 rank.
+    if (hasMeaningOnly && !singleTerm) {
+      const anyExpr = pq.terms.map(termExpr).join(' OR ');
+      const baseOffset = bm25Rank.size;
+      try {
+        const orRows = db.prepare(
+          'SELECT rowid AS r FROM paper_search WHERE paper_search MATCH ? ORDER BY bm25(paper_search, 4.0, 1.0, 2.0, 1.0) LIMIT 2000',
+        ).all(anyExpr) as { r: number }[];
+        let nextRank = baseOffset;
+        for (const x of orRows) {
+          if (!bm25Rank.has(x.r)) bm25Rank.set(x.r, nextRank++);
+        }
+      } catch (error) {
+        if (!malformed(error)) throw error;
+      }
+    }
+
+    // Order: pinned titles first, then reciprocal rank fusion of dense and lexical rankings (or lexical rank when offline).
+    const byDense = [...matched].sort((a, b) => scores[b.i] - scores[a.i]);
+    const denseRank = new Map(byDense.map((x, r) => [x.i, r]));
+    const byLex = matched.filter(x => bm25Rank.has(x.m.row)).sort((a, b) => bm25Rank.get(a.m.row)! - bm25Rank.get(b.m.row)!);
+    const lexRank = new Map(byLex.map((x, r) => [x.m.row, r]));
+    const fused = (x: { i: number; m: Match }) => (qv && hasVec[x.i] ? 1 / (RAW_RULES.rrfK + 1 + denseRank.get(x.i)!) : 0)
+      + (lexRank.has(x.m.row) ? 1 / (RAW_RULES.rrfK + 1 + lexRank.get(x.m.row)!) : 0);
+    matched.sort((a, b) => Number(b.m.pinned) - Number(a.m.pinned) || fused(b) - fused(a) || a.m.row - b.m.row);
+
+    const result: Analysis = { terms: pq.terms, expansions: pq.expansions, matches: matched.map(x => x.m), bestScore: best, papers: idx.papers };
+    if (qv && databaseGeneration() === activeGen) analysisCache.set(key, result);
+    return result;
+  })().finally(() => {
+    if (inFlightAnalyses.get(flightKey) === promise) inFlightAnalyses.delete(flightKey);
+  });
+
+  inFlightAnalyses.set(flightKey, promise);
+  return promise;
 }
 
-export interface SearchFilters { startYear?: number; endYear?: number; topics?: string[]; venues?: string[]; platforms?: string[] }
+export interface SearchFilters { startYear?: number; endYear?: number; topics?: string[]; venues?: string[]; platforms?: string[]; locations?: string[] }
 
 export function applyFilters(a: Analysis, f: SearchFilters): Match[] {
   const papers = a.papers ?? loadIndex().papers;
@@ -365,12 +395,17 @@ export function applyFilters(a: Analysis, f: SearchFilters): Match[] {
       return parts.length > 0 && parts.every(part => have.includes(part));
     });
   const venues = f.venues?.length ? new Set(f.venues) : null;
+  const locFilter = f.locations?.length ? locationPaperMask(f.locations) : null;
   return a.matches.filter(m => {
     const p = papers[m.row - 1];
     if (!p) return false;
     if (f.startYear !== undefined && (p.year ?? 0) < f.startYear) return false;
     if (f.endYear !== undefined && (p.year ?? 9999) > f.endYear) return false;
     if (venues && !(p.venue_id && venues.has(p.venue_id))) return false;
+    if (locFilter) {
+      const bitIdx = locFilter.idx.paperIndex.get(p.paper_id);
+      if (bitIdx === undefined || (locFilter.mask[bitIdx >>> 5] & (1 << (bitIdx & 31))) === 0) return false;
+    }
     if (!matches(f.topics, p.topics)) return false;
     if (!matches(f.platforms, p.platforms)) return false;
     return true;

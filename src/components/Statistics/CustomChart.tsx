@@ -3,7 +3,7 @@ import { ControlSelect } from '../ui/Controls';
 import { chartChoices } from './figureConfig';
 import { SeriesPicker } from './SeriesPicker';
 import { useElementWidth, useIsVisible } from '../../hooks/useElementSize';
-import { assignSeriesSlots, BIN_WIDTHS, CHART_FIELDS, configureChart, FORMS, keysOf, MEASURES, measures, metricLabel, needsSplit, scatterMetrics, supportsReference, rowFields, splitFields, type ChartData, type ChartSpec, type Field, type Metric, type PaperGroup } from '../../../shared/chart';
+import { assignSeriesSlots, BIN_WIDTHS, CHART_FIELDS, configureChart, FORMS, hasPlottableValues, keysOf, MEASURES, measures, metricLabel, needsSplit, resolveSeriesSelection, scatterMetrics, supportsReference, rowFields, splitFields, type ChartData, type ChartSpec, type Field, type Metric, type PaperGroup } from '../../../shared/chart';
 import { ChartPlots } from './ChartPlots';
 import { FigureError, FigureFrame, FigureLoading, FigureMessage, FigureSelect, type FigureChrome } from './FigureFrame';
 import { platformCoverage, useAxisItems, useFigureStats, usePartialYear, useSelectedYears, type AxisItem } from './useCrosstab';
@@ -79,7 +79,8 @@ export const CustomChart: React.FC<CustomChartProps> = ({ vars, onChange, onSele
   const rows = axisItems(row, data?.rowTotals ?? {}, bin, years, categories, axisEnd?.last);
   const available = axisItems(split, data?.colTotals ?? {}, 1, years, categories);
   // Many categories as series (57 subtopics, say) start as the largest few; the picker can show any or all.
-  const capped = !vars.series && !!data && form !== 'heatmap' && !!split && CHART_FIELDS[split].kind === 'category' && available.length > SERIES_LIMIT;
+  const canCap = form !== 'heatmap' && !!split && CHART_FIELDS[split].kind === 'category' && available.length > SERIES_LIMIT;
+  const capped = !vars.series && !!data && canCap;
   const shownSeries = vars.series ?? (capped
     ? [...available].sort((a, b) => (data!.colTotals[b.id] ?? 0) - (data!.colTotals[a.id] ?? 0)).slice(0, SERIES_LIMIT).map(item => item.id)
     : undefined);
@@ -171,9 +172,13 @@ export const CustomChart: React.FC<CustomChartProps> = ({ vars, onChange, onSele
     return <>
       <div className="mb-2 flex items-center gap-1">
         <h2 className="m-0 font-display text-sm font-bold">{title}</h2>
-        {help.length > 0 && <HelpHint label={`How to read ${title}`} align="left">
-          {help.map((item, i) => <HintItem key={item.term} term={item.term} last={i === help.length - 1}>{item.text}</HintItem>)}
-        </HelpHint>}
+        {help.length > 0 && (
+          <span className="inline-flex" data-export-hidden>
+            <HelpHint label={`How to read ${title}`} align="left">
+              {help.map((item, i) => <HintItem key={item.term} term={item.term} last={i === help.length - 1}>{item.text}</HintItem>)}
+            </HelpHint>
+          </span>
+        )}
       </div>
       {width > 0 && <ChartPlots spec={vars} data={data} rows={rows} columns={columns} width={width}
         partialYear={partialYear} table={table} busy={isFetching} action={markAction} seriesSlot={id => slots.get(id) ?? 0} />}
@@ -182,7 +187,9 @@ export const CustomChart: React.FC<CustomChartProps> = ({ vars, onChange, onSele
   };
   // The image is the chart as shown: its title, marks and notes, with the filters and date in a caption below.
   const { startYear, endYear, selectedTopics, selectedPlatforms, topicFilter, platformFilter, topicName, platformName, selectedVenues, selectedLocations, paperQuery } = useExplorerContext();
-  const canSave = ready && !!data && !error && !isFetching && data.papers > 0 && data.shown > 0 && columns.length > 0 && width > 0;
+  const hasValues = !!data && data.papers > 0 && data.shown > 0 && columns.length > 0
+    && hasPlottableValues(vars, data, rows, columns);
+  const canSave = ready && !error && !isFetching && hasValues && width > 0;
   const save = async () => {
     const node = bodyRef.current;
     if (!node || !data) return;
@@ -224,13 +231,13 @@ export const CustomChart: React.FC<CustomChartProps> = ({ vars, onChange, onSele
         <SeriesPicker label={form === 'heatmap' ? 'Visible columns' : 'Visible series'}
           available={available} selected={shownSeries}
           // "Select all" means all, not back to the largest few.
-          onChange={series => edit({ series: series ?? (capped ? available.map(item => item.id) : undefined) })} />
+          onChange={series => edit({ series: resolveSeriesSelection(series, available.map(item => item.id), canCap) })} />
       )}
       {form === 'scatter' && <FigureSelect<Metric> label="X measure" value={xMetric} onChange={next => edit({ xMetric: next })}
         options={metricOptions(scatterMetrics(row, bin).filter(m => m !== value))} />}
       <FigureSelect<Metric> label={form === 'scatter' ? 'Y measure' : 'Measure'} value={value} onChange={next => edit({ value: next })}
         options={metricOptions(measures(form, split, row, bin), row, split)} />
-      {supportsReference(vars) && <FigureSelect label="Annual baseline" value={vars.reference ? 'reference' : 'filtered'}
+      {supportsReference(vars) && (selectedTopics.length > 0 || !!vars.reference) && <FigureSelect label="Annual baseline" value={vars.reference ? 'reference' : 'filtered'}
         onChange={base => edit({ reference: base === 'reference' || undefined })}
         options={[{ value: 'filtered', label: 'All active filters' }, { value: 'reference', label: 'Before topic selections' }]} />}
       {numericRow && <FigureSelect label="Bin width" value={String(bin)} onChange={n => edit({ bin: Number(n) })}

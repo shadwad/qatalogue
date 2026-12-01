@@ -113,6 +113,8 @@ export function configureChart(previous: ChartSpec, edit: Partial<ChartSpec>): C
   if (next.row && !rowFields(next.form).includes(next.row)) next.row = '';
   if (next.split && !splitFields(next.form, next.row).includes(next.split)) next.split = '';
   if (!next.split || next.split !== previous.split) next.series = undefined;
+  if (!next.row || CHART_FIELDS[next.row].kind !== 'number') next.bin = 1;
+  if (next.form !== 'line' || !next.split) delete next.panels;
   if (next.form === 'histogram' && next.split && !edit.value && (!previous.split || (edit.form === 'histogram' && previous.form !== 'histogram'))) next.value = 'seriesShare';
   if (!supportsReference(next)) delete next.reference;
   if (!measures(next.form, next.split, next.row, next.bin).includes(next.value)) next.value = 'papers';
@@ -122,6 +124,18 @@ export function configureChart(previous: ChartSpec, edit: Partial<ChartSpec>): C
       ? previous.value : axes.find(metric => metric !== next.value)!;
   }
   return next;
+}
+
+/**
+ * Resolves a SeriesPicker selection update: clearing (`undefined`) expands to all IDs when auto-capping would otherwise
+ * shrink the list back to the top `SERIES_LIMIT`.
+ */
+export function resolveSeriesSelection(
+  series: string[] | undefined,
+  availableIds: readonly string[],
+  canCap: boolean,
+): string[] | undefined {
+  return series ?? (canCap ? [...availableIds] : undefined);
 }
 
 export const encodeSeries = (series: string[]) =>
@@ -183,6 +197,27 @@ export function chartValue(data: ChartData, cell: ChartCell | undefined, row: st
   if (metric === 'authors' || metric === 'institutions' || metric === 'locations') return cell?.[metric] ?? null;
   const base = metric === 'share' ? data.papers : metric === 'rowShare' ? data.rowTotals[row] : data.colTotals[col];
   return base ? papers / base : null;
+}
+
+/** True when at least one visible (row, col) cell has plottable numeric values for the active metric(s). */
+export function hasPlottableValues(
+  spec: Pick<ChartSpec, 'form' | 'value' | 'xMetric'>,
+  data: ChartData,
+  rows: readonly { id: string }[],
+  columns: readonly { id: string }[],
+): boolean {
+  const cells = new Map<string, Map<string, ChartCell>>();
+  for (const cell of data.cells) {
+    let series = cells.get(cell.row);
+    if (!series) { series = new Map(); cells.set(cell.row, series); }
+    series.set(cell.col, cell);
+  }
+  return rows.some(r => columns.some(c => {
+    const cell = cells.get(r.id)?.get(c.id);
+    if (!cell) return false;
+    if (chartValue(data, cell, r.id, c.id, spec.value) === null) return false;
+    return spec.form !== 'scatter' || chartValue(data, cell, r.id, c.id, spec.xMetric) !== null;
+  }));
 }
 
 /**

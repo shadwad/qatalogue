@@ -1,10 +1,13 @@
 import fs from 'fs';
 import path from 'path';
 import type { Response } from 'express';
+import { MAX_COMPOUND_PARTS } from '../../shared/filterLimits';
 import { getDb, onDatabaseChange } from './db';
 import { publicDirectory } from './paths';
 
 export { projectRoot, publicDirectory, distDirectory } from './paths';
+export { MAX_COMPOUND_PARTS };
+export const UNAFFILIATED_INST_ID = '__unaffiliated__';
 
 export const validMetricModes = new Set(['none', 'adj_frac_count', 'frac_count', 'total_count']);
 type LocationEntry = { name: string; region: string };
@@ -123,12 +126,11 @@ export function queryId(value: unknown, name: string, required = false): string 
 export function queryText(value: unknown, name: string, maxLength = 300): string | undefined {
   if (value === undefined || value === null) return undefined;
   if (typeof value !== 'string') throw new InputError(`${name} must be a string`);
-  const trimmed = value.replace(/\0/g, '').trim().slice(0, maxLength);
+  const trimmed = value.replace(/\0/g, '').trim().slice(0, maxLength).trim();
   return trimmed || undefined;
 }
 
 export const MAX_FILTER_LIST_ITEMS = 200;
-export const MAX_COMPOUND_PARTS = 8;
 
 export function readStringList(value: unknown): string[] {
   if (value === undefined) return [];

@@ -22,13 +22,12 @@ import { NetworkLegend } from './NetworkLegend';
 import { NETWORK_NEUTRAL, NETWORK_PALETTE } from './palette';
 import { buildNetworkLinks, buildNetworkNodes, createNetworkSimulation } from './simulation';
 import {
+  buildNetworkLegend,
   easeInOutCubic,
   GRAPH_MIN_ZOOM_OF_FIT,
   keyLinkLine,
   MAP_HALF_H,
   MAP_HALF_W,
-  MAP_R_BASE,
-  MAP_R_SCALE,
   MAP_SETTLE_TICKS,
   mapNodeRadius,
   MAX_ZOOM,
@@ -45,13 +44,14 @@ import {
 import { useNetworkMap } from './useNetworkMap';
 
 type PointerLikeEvent = MouseEvent | PointerEvent | TouchEvent;
-const isTouchEvent = (ev: PointerLikeEvent | null | undefined): ev is TouchEvent =>
-  Boolean(ev && 'changedTouches' in ev);
+const isTouchEvent = (ev: PointerLikeEvent | null | undefined): boolean =>
+  Boolean(ev && (('changedTouches' in ev) || ('pointerType' in ev && ev.pointerType === 'touch')));
 
 export const NetworkView: React.FC<NetworkViewProps> = ({
   entries,
   viewMode,
   metricMode,
+  individualThreshold = 0,
   layout,
   searchQuery,
   paperQuery = '',
@@ -107,9 +107,14 @@ export const NetworkView: React.FC<NetworkViewProps> = ({
   const [kbFocused, setKbFocused] = useState(false);
   const [canvasUnavailable, setCanvasUnavailable] = useState(false);
   const [drawnLayout, setDrawnLayout] = useState<NetworkLayout | null>(null);
+  const [exportStatus, setExportStatus] = useState<'idle' | 'working' | 'failed'>('idle');
   const drawnLayoutRef = useRef<NetworkLayout | null>(null);
 
   const selectNode = useCallback((id: string | null) => {
+    if (id === null && hoveredRef.current === selectedRef.current) {
+      hoveredRef.current = null;
+      setHoveredId(null);
+    }
     selectedRef.current = id;
     setSelectedId(id);
     drawRef.current();
@@ -118,10 +123,14 @@ export const NetworkView: React.FC<NetworkViewProps> = ({
 
   const isMap = layout === 'map';
   const ids = useMemo(() => entries.map(entryId), [entries]);
-  const idsKey = ids.join(',');
+  const sortedIdsKey = useMemo(() => [...ids].sort().join(','), [ids]);
+  const activeInstThreshold = viewMode === 'institution' && metricMode !== 'none' && individualThreshold > 0
+    ? individualThreshold
+    : 0;
+  const activeInstMetric = activeInstThreshold > 0 ? metricMode : null;
 
-  const { data: edgeData, isFetching, isPending, error, refetch } = useQuery({
-    queryKey: ['network', viewMode, idsKey, startYear, endYear, topicFilter, platformFilter, [...selectedVenues].sort(), paperQuery],
+  const { data: edgeData, isFetching, isPending, isPlaceholderData, error, refetch } = useQuery({
+    queryKey: ['network', viewMode, sortedIdsKey, startYear, endYear, topicFilter, platformFilter, [...selectedVenues].sort(), paperQuery, activeInstThreshold, activeInstMetric],
     queryFn: async ({ signal }) => {
       const res = await fetch('/api/network', {
         method: 'POST',
@@ -135,6 +144,7 @@ export const NetworkView: React.FC<NetworkViewProps> = ({
           venues: selectedVenues,
           platforms: platformFilter,
           ...(paperQuery ? { paper_query: paperQuery } : {}),
+          ...(activeInstThreshold > 0 ? { individual_threshold: activeInstThreshold, metric_mode: metricMode } : {}),
         }),
         signal,
       });
@@ -145,10 +155,45 @@ export const NetworkView: React.FC<NetworkViewProps> = ({
     placeholderData: keepPreviousData,
     staleTime: 5 * 60 * 1000,
   });
-  const positions = useMemo(() => edgeData?.positions ?? {}, [edgeData]);
+
+  // Commit (entries, ids, edgeData, selectedLocations) together so placeholder responses never mix old edges/positions with new ids.
+  const committedRef = useRef<{
+    entries: NetworkViewProps['entries'];
+    ids: string[];
+    sortedIdsKey: string;
+    total: number;
+    edgeData: { edges: NetworkEdge[]; positions?: Record<string, GeoPosition> };
+    selectedLocations: string[];
+  } | null>(null);
+  if (ids.length === 0) {
+    committedRef.current = null;
+  } else if (edgeData && !isPlaceholderData) {
+    committedRef.current = { entries, ids, sortedIdsKey, total, edgeData, selectedLocations };
+  }
+  const committed = committedRef.current;
+  const committedEntries = committed?.entries ?? [];
+  const committedIds = committed?.ids ?? [];
+  const committedIdsKey = committed?.sortedIdsKey ?? '';
+  const committedTotal = committed?.total ?? total;
+  const committedEdgeData = committed?.edgeData ?? null;
+  const committedPositions = useMemo(() => committedEdgeData?.positions ?? {}, [committedEdgeData]);
+  const committedLocations = committed?.selectedLocations ?? selectedLocations;
+
+  useEffect(() => {
+    if (ids.length > 0) return;
+    simRef.current?.stop();
+    cancelAnimationFrame(tweenRef.current);
+    nodesRef.current = new Map();
+    linksRef.current = [];
+    builtLayoutRef.current = null;
+    fittedLayoutRef.current = null;
+    drawnLayoutRef.current = null;
+    setDrawnLayout(null);
+  }, [ids.length]);
 
   const {
     landFailed,
+    regions,
     projection,
     frameKey,
     worldBoxRef,
@@ -157,19 +202,19 @@ export const NetworkView: React.FC<NetworkViewProps> = ({
     landPathRef,
   } = useNetworkMap({
     isMap,
-    ids,
-    idsKey,
-    hasEdgeData: Boolean(edgeData),
-    positions,
-    selectedLocations,
+    ids: committedIds,
+    idsKey: committedIdsKey,
+    hasEdgeData: Boolean(committedEdgeData),
+    positions: committedPositions,
+    selectedLocations: committedLocations,
     locationMapping,
     onPathsReady: () => drawRef.current(),
   });
 
   const analysis: GraphAnalysis | null = useMemo(() => {
-    if (!edgeData) return null;
-    return analyseGraph(ids, edgeData.edges, slotsRef.current);
-  }, [edgeData, idsKey]);
+    if (!committedEdgeData) return null;
+    return analyseGraph(committedIds, committedEdgeData.edges, slotsRef.current);
+  }, [committedEdgeData, committedIdsKey]);
 
   useEffect(() => {
     if (!analysis) return;
@@ -180,20 +225,30 @@ export const NetworkView: React.FC<NetworkViewProps> = ({
   const searchMatch = useMemo(() => {
     const m = new Set<string>();
     if (!searchActive) return m;
-    for (const e of entries) if (matchesSearch(e, searchQuery)) m.add(entryId(e));
+    for (const e of committedEntries) if (matchesSearch(e, searchQuery)) m.add(entryId(e));
     return m;
-  }, [entries, searchQuery, searchActive]);
+  }, [committedEntries, searchQuery, searchActive]);
 
   useEffect(() => {
     if (!selectedId) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') selectNode(null); };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      selectNode(null);
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [selectedId, selectNode]);
 
   useEffect(() => {
-    if (selectedRef.current && !ids.includes(selectedRef.current)) selectNode(null);
-  }, [idsKey, ids, selectNode]);
+    const invalid = (id: string) => !committedIds.includes(id) || (isMap && !committedPositions[id]);
+    if (selectedRef.current && invalid(selectedRef.current)) selectNode(null);
+    if (hoveredRef.current && invalid(hoveredRef.current)) {
+      hoveredRef.current = null;
+      setHoveredId(null);
+      drawRef.current();
+    }
+  }, [committedIdsKey, committedIds, isMap, committedPositions, selectNode]);
 
   // ---------- drawing ----------
   const colours = useMemo(() => {
@@ -209,14 +264,17 @@ export const NetworkView: React.FC<NetworkViewProps> = ({
     };
   }, [theme]);
 
-  /** What the view frames: the map's box, or every node in the graph. */
-  const contentBox = useCallback((): [number, number, number, number] | null => {
+  /** What the view frames: the map's box, or every node in the graph (or target positions during a layout tween). */
+  const contentBox = useCallback((override?: Map<string, Point>): [number, number, number, number] | null => {
     if (layoutRef.current === 'map') return [-MAP_HALF_W, MAP_HALF_W, -MAP_HALF_H, MAP_HALF_H];
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
     for (const n of nodesRef.current.values()) {
-      if (n.x === undefined || n.y === undefined) continue;
-      minX = Math.min(minX, n.x - n.r); maxX = Math.max(maxX, n.x + n.r);
-      minY = Math.min(minY, n.y - n.r); maxY = Math.max(maxY, n.y + n.r);
+      const p = override?.get(n.id);
+      const nx = p ? p.x : n.x;
+      const ny = p ? p.y : n.y;
+      if (nx === undefined || ny === undefined) continue;
+      minX = Math.min(minX, nx - n.r); maxX = Math.max(maxX, nx + n.r);
+      minY = Math.min(minY, ny - n.r); maxY = Math.max(maxY, ny + n.r);
     }
     return minX === Infinity ? null : [minX, maxX, minY, maxY];
   }, []);
@@ -251,11 +309,11 @@ export const NetworkView: React.FC<NetworkViewProps> = ({
       transform: transformRef.current,
       layout: currentLayout,
       theme,
-      entries,
+      entries: committedEntries,
       nodes: nodesRef.current,
       links: linksRef.current,
       analysis,
-      positions,
+      positions: committedPositions,
       colours,
       mapPaths: {
         sphere: spherePathRef.current,
@@ -275,11 +333,11 @@ export const NetworkView: React.FC<NetworkViewProps> = ({
   }, [
     analysis,
     colours,
-    entries,
+    committedEntries,
     searchActive,
     searchMatch,
     theme,
-    positions,
+    committedPositions,
     updateZoomBounds,
     spherePathRef,
     graticulePathRef,
@@ -319,12 +377,12 @@ export const NetworkView: React.FC<NetworkViewProps> = ({
     return () => ro.disconnect();
   }, []);
 
-  const fitToView = useCallback(() => {
+  const fitToView = useCallback((override?: Map<string, Point>) => {
     const canvas = canvasRef.current, z = zoomRef.current;
     const { w, h } = sizeRef.current;
     const currentLayout = layoutRef.current;
     if (!canvas || !z || w <= 0 || h <= 0 || nodesRef.current.size === 0 || builtLayoutRef.current !== currentLayout) return;
-    const box = contentBox();
+    const box = contentBox(override);
     if (!box) return;
     const [minX, maxX, minY, maxY] = box;
     const k = fitScale(box);
@@ -333,7 +391,7 @@ export const NetworkView: React.FC<NetworkViewProps> = ({
     z.transform(select(canvas), t);
     userZoomedRef.current = false;
   }, [contentBox, fitScale]);
-  fitRef.current = fitToView;
+  fitRef.current = () => fitToView();
 
   /** Animate every node from where it is now to `targets`, then hand over to `done`. */
   const tweenTo = useCallback((targets: Map<string, Point>, done: () => void) => {
@@ -375,7 +433,7 @@ export const NetworkView: React.FC<NetworkViewProps> = ({
       forcePositionsRef.current = new Map([...prev.values()].map(n => [n.id, { x: n.x ?? 0, y: n.y ?? 0 }]));
     }
 
-    const next = buildNetworkNodes({ entries, prevNodes: prev, positions, projection, layout, analysis, isFresh });
+    const next = buildNetworkNodes({ entries: committedEntries, prevNodes: prev, positions: committedPositions, projection, layout, analysis, isFresh });
     nodesRef.current = next;
     const links = buildNetworkLinks(analysis, next, layout);
 
@@ -393,6 +451,7 @@ export const NetworkView: React.FC<NetworkViewProps> = ({
     // In Map mode, unplaced nodes sit out of the physics (and the drawing).
     const simNodes = [...next.values()].filter(n => layout === 'force' || !n.unplaced);
     const sim = createNetworkSimulation({ nodes: simNodes, links, layout, analysis, mapFitK: mapFitKRef.current });
+    sim.on('tick', () => drawRef.current());
     linksRef.current = links;
     simRef.current = sim;
 
@@ -403,21 +462,36 @@ export const NetworkView: React.FC<NetworkViewProps> = ({
       // Work out where everything ends up, then glide there.
       const current = new Map([...next.values()].map(n => [n.id, { x: n.x ?? 0, y: n.y ?? 0 }]));
       if (layout === 'force') {
-        for (const n of next.values()) {
-          const saved = forcePositionsRef.current.get(n.id);
-          if (saved) { n.x = saved.x; n.y = saved.y; }
-          n.fx = null; n.fy = null;
+        if (forcePositionsRef.current.size > 0) {
+          for (const n of next.values()) {
+            const saved = forcePositionsRef.current.get(n.id);
+            if (saved) { n.x = saved.x; n.y = saved.y; }
+            n.vx = 0; n.vy = 0;
+            n.fx = null; n.fy = null;
+          }
+          sim.alpha(0.3); for (let i = 0; i < 60; i++) sim.tick(); sim.alpha(0);
+        } else {
+          const spread = Math.sqrt(next.size) * 12;
+          for (const n of next.values()) {
+            const anchor = analysis.anchors.get(analysis.stats.get(n.id)?.community ?? -1);
+            const a = Math.random() * Math.PI * 2;
+            const d = Math.sqrt(Math.random()) * (anchor ? 40 : spread);
+            n.x = (anchor?.x ?? 0) + Math.cos(a) * d;
+            n.y = (anchor?.y ?? 0) + Math.sin(a) * d;
+            n.vx = 0; n.vy = 0;
+            n.fx = null; n.fy = null;
+          }
+          settle(PREWARM_TICKS);
         }
-        sim.alpha(0.3); for (let i = 0; i < 60; i++) sim.tick(); sim.alpha(0);
       } else {
-        for (const n of simNodes) { n.x = n.gx; n.y = n.gy; n.fx = null; n.fy = null; }
+        for (const n of simNodes) { n.x = n.gx; n.y = n.gy; n.vx = 0; n.vy = 0; n.fx = null; n.fy = null; }
         settle(MAP_SETTLE_TICKS);
       }
       const targets = new Map([...next.values()].map(n => [n.id, { x: n.x ?? 0, y: n.y ?? 0 }]));
       for (const n of next.values()) { const c = current.get(n.id)!; n.x = c.x; n.y = c.y; }
       builtLayoutRef.current = layout;
       tweenTo(targets, () => { drawRef.current(); });
-      raf = requestAnimationFrame(() => fitToView());
+      raf = requestAnimationFrame(() => fitToView(targets));
     } else {
       if (refocusing) {
         // A new region is a new projection: place everything on it and show it whole.
@@ -433,13 +507,12 @@ export const NetworkView: React.FC<NetworkViewProps> = ({
         sim.alpha(0.35);
         for (let i = 0; i < 40; i++) sim.tick();
       }
-      sim.on('tick', () => drawRef.current());
       if (layout === 'force' && !isFresh && !reduced) sim.restart();
       builtLayoutRef.current = layout;
       drawRef.current();
-      if (fittedLayoutRef.current !== layout) {
+      if (fittedLayoutRef.current !== layout || (isFresh && layout === 'force')) {
         // Deferred: the zoom behaviour is attached by a later effect in this same commit.
-        raf = requestAnimationFrame(fitToView);
+        raf = requestAnimationFrame(() => fitToView());
       }
     }
     builtRegionRef.current = frameKey;
@@ -449,15 +522,15 @@ export const NetworkView: React.FC<NetworkViewProps> = ({
   // Refresh node metadata and radii when scores/metric update without rebuilding the simulation.
   useEffect(() => {
     if (nodesRef.current.size === 0) return;
-    const max = Math.max(...entries.map(e => Number(e.total_fractional_score ?? 0)), 1e-9);
-    for (const e of entries) {
+    const max = Math.max(...committedEntries.map(e => Number(e.total_fractional_score ?? 0)), 1e-9);
+    for (const e of committedEntries) {
       const node = nodesRef.current.get(entryId(e));
       if (!node) continue;
       node.entry = e;
       node.r = 3 + 13 * Math.sqrt(Math.max(Number(e.total_fractional_score ?? 0), 0) / max);
     }
     drawRef.current();
-  }, [entries, metricMode]);
+  }, [committedEntries, metricMode]);
 
   // ---------- zoom, drag, hover, click ----------
   useEffect(() => {
@@ -465,10 +538,12 @@ export const NetworkView: React.FC<NetworkViewProps> = ({
     if (!canvas) return;
     const sel = select(canvas);
 
+    let lastPointerType = 'mouse';
+    const isTouchInput = (ev: PointerLikeEvent | null | undefined) => isTouchEvent(ev) || lastPointerType === 'touch';
     const pointOf = (ev: PointerLikeEvent | null | undefined) =>
-      pointer(isTouchEvent(ev) ? (ev.changedTouches[0] ?? ev.touches[0] ?? ev) : ev, canvas);
-    const hitSlop = (ev: PointerLikeEvent | null | undefined) => (isTouchEvent(ev) ? 12 : 4);
-    const tapSlop = (ev: PointerLikeEvent | null | undefined) => (isTouchEvent(ev) ? 10 : 4);
+      pointer(ev && 'changedTouches' in ev ? (ev.changedTouches[0] ?? ev.touches[0] ?? ev) : ev, canvas);
+    const hitSlop = (ev: PointerLikeEvent | null | undefined) => (isTouchInput(ev) ? 12 : 4);
+    const tapSlop = (ev: PointerLikeEvent | null | undefined) => (isTouchInput(ev) ? 10 : 4);
 
     const findNode = (ev: PointerLikeEvent | null | undefined): SimNode | undefined => {
       const [mx, my] = pointOf(ev);
@@ -496,14 +571,23 @@ export const NetworkView: React.FC<NetworkViewProps> = ({
     zoomRef.current = z;
 
     let downAt: [number, number] | null = null;
+    let dragTapAt = 0;
+    let dragTapPos: [number, number] | null = null;
+    let wasPinned = false;
+    let prevFx: number | null | undefined = null;
+    let prevFy: number | null | undefined = null;
     const dr = d3drag<HTMLCanvasElement, unknown, SimNode | undefined>()
       .subject(ev => (layoutRef.current === 'map' ? undefined : findNode(ev.sourceEvent as PointerLikeEvent)))
       .on('start', ev => {
         downAt = pointOf(ev.sourceEvent as PointerLikeEvent);
         if (layoutRef.current === 'map' || !ev.subject) return; // geography is fixed: no dragging/pinning on the map
+        cancelAnimationFrame(tweenRef.current);
         nodeDragRef.current = true;
         canvas.style.cursor = 'grabbing';
         const n = ev.subject as SimNode;
+        wasPinned = n.fx != null || n.fy != null;
+        prevFx = n.fx;
+        prevFy = n.fy;
         n.fx = n.x; n.fy = n.y;
       })
       .on('drag', ev => {
@@ -524,7 +608,11 @@ export const NetworkView: React.FC<NetworkViewProps> = ({
         const up = pointOf(sourceEvent);
         const moved = downAt ? Math.hypot(up[0] - downAt[0], up[1] - downAt[1]) : 0;
         if (moved < tapSlop(sourceEvent)) {
-          n.fx = null; n.fy = null; // a click, not a drag: don't pin
+          // Clicking an already-pinned node selects it without unpinning; double-click releases the pin.
+          if (wasPinned) { n.fx = prevFx ?? n.x; n.fy = prevFy ?? n.y; }
+          else { n.fx = null; n.fy = null; }
+          dragTapAt = performance.now();
+          dragTapPos = up;
           selectNodeRef.current(selectedRef.current === n.id ? null : n.id);
         }
         drawRef.current();
@@ -532,12 +620,15 @@ export const NetworkView: React.FC<NetworkViewProps> = ({
 
     dr(sel);
     sel.call(z).on('dblclick.zoom', null);
+    sel.on('pointerdown.input', (ev: PointerEvent) => { lastPointerType = ev.pointerType; });
+    sel.on('touchstart.input', () => { lastPointerType = 'touch'; });
     sel.on('dblclick.unpin', (ev: MouseEvent) => {
       if (layoutRef.current === 'map') return;
       const n = findNode(ev);
-      if (n) { n.fx = null; n.fy = null; simRef.current?.alpha(0.2).restart(); }
+      if (n) { n.fx = null; n.fy = null; simRef.current?.alpha(0.2).restart(); drawRef.current(); }
     });
     sel.on('pointermove.hover', (ev: PointerEvent) => {
+      if (ev.pointerType === 'touch') return;
       const n = findNode(ev);
       const id = n?.id ?? null;
       if (!nodeDragRef.current) canvas.style.cursor = n ? 'pointer' : '';
@@ -549,6 +640,11 @@ export const NetworkView: React.FC<NetworkViewProps> = ({
     });
     sel.on('click.select', (ev: MouseEvent) => {
       if (ev.defaultPrevented) return;
+      const pt = pointOf(ev);
+      if (dragTapPos && performance.now() - dragTapAt < 400 && Math.hypot(pt[0] - dragTapPos[0], pt[1] - dragTapPos[1]) < 16) {
+        dragTapPos = null;
+        return;
+      }
       const n = findNode(ev);
       if (layoutRef.current === 'map' && n) {
         selectNodeRef.current(selectedRef.current === n.id ? null : n.id);
@@ -559,7 +655,7 @@ export const NetworkView: React.FC<NetworkViewProps> = ({
     sel.on('pointerleave.hover', () => {
       if (hoveredRef.current) { hoveredRef.current = null; setHoveredId(null); drawRef.current(); }
     });
-    return () => { cancelAnimationFrame(zoomRaf); sel.on('.zoom', null).on('.drag', null).on('.hover', null).on('.unpin', null).on('.select', null); };
+    return () => { cancelAnimationFrame(zoomRaf); sel.on('.zoom', null).on('.drag', null).on('.input', null).on('.hover', null).on('.unpin', null).on('.select', null); };
   }, []);
 
   // ---------- keyboard ----------
@@ -585,7 +681,7 @@ export const NetworkView: React.FC<NetworkViewProps> = ({
     const current = selectedRef.current ? nodesRef.current.get(selectedRef.current) : undefined;
     const startAtTop = () => {
       const poolIds = new Set(pool.map(n => n.id));
-      const top = entries.map(entryId).find(id => poolIds.has(id));
+      const top = committedEntries.map(entryId).find(id => poolIds.has(id));
       const n = top ? nodesRef.current.get(top) : undefined;
       if (n) { selectNode(n.id); ensureVisible(n); }
     };
@@ -625,14 +721,14 @@ export const NetworkView: React.FC<NetworkViewProps> = ({
   };
 
   // ---------- render ----------
-  const entriesById = useMemo(() => new Map(entries.map(e => [entryId(e), e])), [entries]);
+  const entriesById = useMemo(() => new Map(committedEntries.map(e => [entryId(e), e])), [committedEntries]);
   const noun = viewMode === 'institution' ? 'institutions' : 'researchers';
   const focusId = hoveredId ?? selectedId;
   const cardIsSelection = focusId !== null && focusId === selectedId;
   const hoveredEntry = focusId ? entriesById.get(focusId) ?? null : null;
   const hoveredStats = focusId ? analysis?.stats.get(focusId) : undefined;
   const hoveredLinked = focusId && analysis ? analysis.linkedPairs(focusId) : null;
-  const hoveredPos = focusId ? positions[focusId] : undefined;
+  const hoveredPos = focusId ? committedPositions[focusId] : undefined;
   const strongestTies = focusId && analysis
     ? [...(analysis.neighbours.get(focusId)?.entries() ?? [])]
       .sort((a, b) => b[1].weight - a[1].weight).slice(0, 3)
@@ -645,27 +741,14 @@ export const NetworkView: React.FC<NetworkViewProps> = ({
     ? (hoveredStats.slot === null ? colours.neutral : colours.palette[hoveredStats.slot])
     : undefined;
 
-  const maxScore = Math.max(...entries.map(e => Number(e.total_fractional_score ?? 0)), 0);
-  const legend = maxScore > 0
-    ? [1, 1 / 4, 1 / 16].reduce<Array<{ label: string; r: number }>>((acc, f) => {
-        const v = maxScore * f;
-        const rWorld = 3 + 13 * Math.sqrt(f);
-        const px = isMap
-          ? (MAP_R_BASE + MAP_R_SCALE * rWorld) * Math.sqrt(zoomK / mapFitK)
-          : rWorld * zoomK;
-        const label = metricMode === 'total_count'
-          ? Math.max(1, Math.round(v)).toLocaleString()
-          : v < 1 ? v.toFixed(2) : v < 10 ? v.toFixed(1) : Math.round(v).toLocaleString();
-        if (metricMode === 'total_count' && acc.some(item => item.label === label)) return acc;
-        acc.push({ label, r: Math.min(Math.max(px, 1.5), 14) });
-        return acc;
-      }, [])
-    : [];
+  const maxScore = Math.max(...committedEntries.map(e => Number(e.total_fractional_score ?? 0)), 0);
+  const legend = buildNetworkLegend(maxScore, metricMode, isMap, zoomK, mapFitK);
 
   /** Download the current view as a PNG, with a caption strip describing what it shows. */
-  const exportPng = () => {
+  const exportPng = async () => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (!canvas || exportStatus === 'working') return;
+    setExportStatus('working');
     const filters = [
       filterSummary({
         startYear,
@@ -675,38 +758,53 @@ export const NetworkView: React.FC<NetworkViewProps> = ({
         platforms: selectedPlatforms.map(platformName),
         platformsMatchAll: Boolean(platformFilter[0]?.includes('+')),
         venues: selectedVenues,
-        locations: selectedLocations.map(c => locationMapping[c]?.name ?? c),
+        locations: committedLocations,
         paperQuery,
       }),
       `Exported ${exportDate()}`,
     ].filter(Boolean).join(' · ');
-    saveImage(canvas, {
-      scale: window.devicePixelRatio || 1,
-      surface: colours.surface,
-      ink: colours.ink,
-      fileName: `qatalogue-${viewMode}-network-${isMap ? 'map-' : ''}${exportDate()}.png`,
-      caption: {
-        headline: `${entries.length.toLocaleString()} of ${total.toLocaleString()} ${noun} · chosen and sized by ${metricLabel(metricMode)} count${isMap ? ' · world map' : ''}`,
-        detail: filters,
-      },
-    }).catch(err => console.error(err));
+    const mapScope = isMap ? (regions.length > 0 ? ` · ${regions.join(', ')} map` : ' · world map') : '';
+    try {
+      await saveImage(canvas, {
+        scale: window.devicePixelRatio || 1,
+        surface: colours.surface,
+        ink: colours.ink,
+        fileName: `qatalogue-${viewMode}-network-${isMap ? 'map-' : ''}${exportDate()}.png`,
+        caption: {
+          headline: `${committedEntries.length.toLocaleString()} of ${committedTotal.toLocaleString()} ${noun} · chosen and sized by ${metricLabel(metricMode)} count${mapScope}`,
+          detail: filters,
+        },
+      });
+      setExportStatus('idle');
+    } catch (err) {
+      console.error(err);
+      setExportStatus('failed');
+    }
   };
 
-  const locationLevel = isMap ? ids.filter(id => positions[id]?.[2] === 'location').length : 0;
-  const unplacedCount = isMap && edgeData ? ids.filter(id => !positions[id]).length : 0;
+  const locationLevel = isMap ? committedIds.filter(id => committedPositions[id]?.[2] === 'location').length : 0;
+  const unplacedCount = isMap && committedEdgeData ? committedIds.filter(id => !committedPositions[id]).length : 0;
   const hasGrey = analysis ? [...analysis.stats.values()].some(s => s.slot === null) : false;
   const failed = error || canvasUnavailable || (isMap && landFailed);
-  const observing = !failed && ids.length > 0 && (switching || isPending || drawnLayout !== layout);
+  const observing = !failed && ids.length > 0 && (switching || !committedEdgeData || drawnLayout !== layout);
+  const inspectorOpen = Boolean(!observing && !failed && ids.length > 0 && focusId && hoveredEntry && hoveredStats);
+  const mobileStatusText = exportStatus === 'working'
+    ? LOADING.image
+    : exportStatus === 'failed'
+      ? 'The image could not save'
+      : isFetching && !isPending
+        ? LOADING.layout
+        : null;
 
   return (
-    <div ref={containerRef} className="relative flex-1 min-h-0 overflow-hidden bg-surface">
+    <div ref={containerRef} className="@container/network relative flex-1 min-h-0 overflow-hidden bg-surface">
       <canvas
         ref={canvasRef}
         tabIndex={observing || failed || ids.length === 0 ? -1 : 0}
         className="absolute inset-0 cursor-grab active:cursor-grabbing touch-none outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60"
         role="application"
         aria-roledescription="network graph"
-        aria-label={`Collaboration network of the ${entries.length} ${noun} with the highest output${isMap ? ' on a world map' : ''}`}
+        aria-label={`Collaboration network of the ${committedEntries.length} ${noun} with the highest output${isMap ? ' on a world map' : ''}`}
         aria-describedby="network-keyboard-help"
         onKeyDown={onCanvasKeyDown}
         onFocus={e => setKbFocused(e.currentTarget.matches(':focus-visible'))}
@@ -752,7 +850,7 @@ export const NetworkView: React.FC<NetworkViewProps> = ({
       {searchActive && searchMatch.size === 0 && ids.length > 0 && (
         <div className="absolute top-4 max-md:top-16 left-1/2 -translate-x-1/2 max-md:w-max max-md:max-w-[calc(100%-1.5rem)] bg-surface/90 border border-outline-variant rounded-xl shadow-popover px-3 py-2 pointer-events-none animate-modal-in">
           <span className="font-display text-[11px] font-bold tracking-wider uppercase text-on-surface-variant">
-            No matches among the {entries.length.toLocaleString()} {noun} shown
+            No matches among the {committedEntries.length.toLocaleString()} {noun} shown
           </span>
         </div>
       )}
@@ -760,24 +858,44 @@ export const NetworkView: React.FC<NetworkViewProps> = ({
       {controls && <div className="absolute top-3 left-3 z-30 flex items-center gap-2 md:hidden">{controls}</div>}
 
       {!observing && !failed && ids.length > 0 && (
-        <div className="absolute top-3 right-3 md:top-4 md:right-[clamp(1.5rem,4vw,2.5rem)] flex items-center gap-3">
-          {isFetching && !isPending && (
-            <Shimmer className="font-mono text-[11px] uppercase tracking-wider">{LOADING.layout}</Shimmer>
+        <>
+          <div className="absolute top-3 right-3 md:top-4 md:right-[clamp(1.5rem,4vw,2.5rem)] flex items-center gap-3">
+            <span role="status" className="max-md:hidden font-mono text-[11px] uppercase tracking-wider text-on-surface-variant">
+              {exportStatus === 'working'
+                ? <Shimmer>{LOADING.image}</Shimmer>
+                : exportStatus === 'failed'
+                  ? 'The image could not save'
+                  : isFetching && !isPending
+                    ? <Shimmer>{LOADING.layout}</Shimmer>
+                    : null}
+            </span>
+            <Tooltip contents content={exportStatus === 'failed' ? 'Try the download again' : 'Download the network as an image'}>
+              <button
+                type="button"
+                onClick={() => void exportPng()}
+                aria-disabled={exportStatus === 'working'}
+                aria-busy={exportStatus === 'working'}
+                className={`${CONTROL_BUTTON} aria-disabled:cursor-not-allowed aria-disabled:opacity-40`}
+                aria-label="Download the network as a PNG image"
+              >
+                <Download className="w-3 h-3" aria-hidden="true" /> <span className="max-md:sr-only">PNG</span>
+              </button>
+            </Tooltip>
+            <Tooltip contents content="Fit the network to the view">
+              <button type="button" onClick={() => fitToView()} className={CONTROL_BUTTON}>
+                <Scan className="w-3 h-3" aria-hidden="true" /> <span className="max-md:sr-only">Fit</span>
+              </button>
+            </Tooltip>
+          </div>
+          {mobileStatusText && (
+            <div role="status" className="md:hidden absolute top-14 left-1/2 -translate-x-1/2 z-10 rounded-full bg-surface/90 border border-outline-variant px-3 py-1 font-mono text-[11px] uppercase tracking-wider text-on-surface-variant shadow-popover pointer-events-none">
+              {exportStatus === 'failed' ? mobileStatusText : <Shimmer>{mobileStatusText}</Shimmer>}
+            </div>
           )}
-          <Tooltip contents content="Download the network as an image">
-            <button type="button" onClick={exportPng} className={CONTROL_BUTTON} aria-label="Download the network as a PNG image">
-              <Download className="w-3 h-3" aria-hidden="true" /> <span className="max-md:sr-only">PNG</span>
-            </button>
-          </Tooltip>
-          <Tooltip contents content="Fit the network to the view">
-            <button type="button" onClick={() => fitToView()} className={CONTROL_BUTTON}>
-              <Scan className="w-3 h-3" aria-hidden="true" /> <span className="max-md:sr-only">Fit</span>
-            </button>
-          </Tooltip>
-        </div>
+        </>
       )}
 
-      {!observing && !failed && ids.length > 0 && focusId && hoveredEntry && hoveredStats && (
+      {inspectorOpen && hoveredEntry && hoveredStats && focusId && (
         <NetworkInspector
           focusId={focusId}
           entry={hoveredEntry}
@@ -789,7 +907,7 @@ export const NetworkView: React.FC<NetworkViewProps> = ({
           cardIsSelection={cardIsSelection}
           isMap={isMap}
           metricMode={metricMode}
-          onClearSelection={() => selectNode(null)}
+          onClearSelection={() => { hoveredRef.current = null; setHoveredId(null); selectNode(null); }}
           onOpenInList={onSelect}
         />
       )}
@@ -803,6 +921,7 @@ export const NetworkView: React.FC<NetworkViewProps> = ({
         neutralColour={colours.neutral}
         legend={legend}
         kbFocused={kbFocused}
+        inspectorOpen={inspectorOpen}
       />
     </div>
   );

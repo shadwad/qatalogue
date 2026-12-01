@@ -9,8 +9,11 @@ import {
   regionProjection,
 } from '../../src/components/Network/regions';
 import { buildNetworkLinks, buildNetworkNodes } from '../../src/components/Network/simulation';
+import { canonicalEdgeEndpoints } from '../../src/components/Network/canvasRenderer';
 import {
+  buildNetworkLegend,
   easeInOutCubic,
+  formatLocationSubtitle,
   keyLinkLine,
   mapNodeRadius,
   sharePercent,
@@ -128,4 +131,21 @@ test('land loader serves world physical coastline geometry', async () => {
   const land = await loadLand() as { type?: string; features?: unknown[] };
   assert.equal(land.type, 'FeatureCollection');
   assert.ok(Array.isArray(land.features) && land.features.length === 1);
+});
+
+test('formatLocationSubtitle, buildNetworkLegend, and canonicalEdgeEndpoints handle edge cases', () => {
+  assert.equal(formatLocationSubtitle('Singapore', 'Singapore'), 'Singapore');
+  assert.equal(formatLocationSubtitle('Hong Kong', 'hong kong'), 'Hong Kong');
+  assert.equal(formatLocationSubtitle('Cambridge', 'United States'), 'Cambridge, United States');
+  assert.equal(formatLocationSubtitle(null, 'Germany'), 'Germany');
+  assert.equal(formatLocationSubtitle('Zurich', ''), 'Zurich');
+
+  assert.deepEqual(buildNetworkLegend(0, 'total_count', false, 1, 1), []);
+  const smallTotal = buildNetworkLegend(3, 'total_count', false, 1, 1);
+  assert.deepEqual(smallTotal.map(item => item.label), ['3', '1']);
+  assert.ok(Math.abs(smallTotal[1].r - (3 + 13 * Math.sqrt(1 / 3))) < 1e-9);
+  assert.equal(buildNetworkLegend(4, 'frac_count', false, 1, 1).length, 3);
+
+  assert.deepEqual(canonicalEdgeEndpoints({ id: 'B' }, { id: 'A' }).map(x => x.id), ['A', 'B']);
+  assert.deepEqual(canonicalEdgeEndpoints({ id: 'A' }, { id: 'B' }).map(x => x.id), ['A', 'B']);
 });

@@ -308,7 +308,7 @@ function institutionsWithThresholds(f: ListFilters): InstitutionEntry[] {
     named_f_score: `COALESCE(SUM(CASE WHEN ${isNamed} THEN r.f_score ELSE 0.0 END), 0.0)`,
     named_t_score: `COUNT(DISTINCT CASE WHEN ${isNamed} THEN r.paper_id END)`,
   }[namedContribution];
-  const own = { af_score: 'SUM(af_score)', f_score: 'SUM(f_score)', t_score: 'SUM(t_score)' }[contribution];
+  const own = { af_score: 'SUM(rel.af_score)', f_score: 'SUM(rel.f_score)', t_score: 'SUM(rel.t_score)' }[contribution];
   const params: unknown[] = [];
   const ftsCte = useFts
     ? 'fts_hits(id, rank) AS (SELECT inst_id, MIN(rank) FROM institutions_fts WHERE institutions_fts MATCH ? GROUP BY inst_id),'
@@ -328,9 +328,9 @@ function institutionsWithThresholds(f: ListFilters): InstitutionEntry[] {
       GROUP BY a2i.institution_id, a2i.author_id, a2i.paper_id
     ),
     qualified AS (
-      SELECT institution_id, author_id FROM relationships
-      WHERE 1=1${f.individualThreshold !== undefined ? excludePlaceholders('author_id') : ''}
-      GROUP BY institution_id, author_id
+      SELECT rel.institution_id, rel.author_id FROM relationships rel
+      WHERE 1=1${f.individualThreshold !== undefined ? excludePlaceholders('rel.author_id') : ''}
+      GROUP BY rel.institution_id, rel.author_id
       HAVING 1=1`;
   if (f.individualThreshold !== undefined) { sql += ` AND ${r9(own)} >= ?`; params.push(f.individualThreshold); }
   sql += `

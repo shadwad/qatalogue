@@ -1,4 +1,5 @@
-import React, { useRef } from 'react';
+import React, { useId, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { X, type LucideIcon } from 'lucide-react';
 import { Tooltip } from '../ui/Tooltip';
 import { Sidebar } from '../Sidebar/Sidebar';
@@ -57,34 +58,35 @@ function PromptChoice<T extends string>({ label, accessibleLabel = label, value,
 
 export const QueryPromptModal: React.FC<QueryPromptModalProps> = ({ navigation, onConfirm }) => {
   const { view, onViewChange, focus, onFocusChange, layout, onLayoutChange } = navigation;
-  const { close, overlayClass, cardClass, onAnimationEnd } = useAnimatedClose(onConfirm);
+  const { isClosing, close, overlayClass, cardClass, onAnimationEnd, backdropProps } = useAnimatedClose(onConfirm);
 
   const cardRef = useRef<HTMLDivElement>(null);
-  useDialog(cardRef, close);
+  useDialog(cardRef, close, !isClosing);
+  const titleId = useId();
 
   const subject = view === 'statistics' ? 'Papers' : focus === 'institution' ? 'Institutions' : 'Researchers';
 
-  return (
+  return createPortal(
     <div
       className={`fixed inset-0 z-50 flex items-center justify-center p-4 glass-overlay ${overlayClass}`}
-      onClick={close}
+      {...backdropProps}
     >
       <div
         ref={cardRef}
-        className={`bg-surface border border-outline max-w-[640px] w-full h-[85vh] flex flex-col overflow-hidden shadow-popover ${cardClass}`}
+        className={`bg-surface border border-outline max-w-[640px] w-full h-[85dvh] flex flex-col overflow-hidden shadow-popover ${cardClass}`}
         onClick={e => e.stopPropagation()}
         onAnimationEnd={onAnimationEnd}
         role="dialog"
         aria-modal="true"
-        aria-labelledby="query-prompt-title"
+        aria-labelledby={titleId}
       >
-        <div className="shrink-0 flex justify-between items-center border-b border-outline px-10 py-6">
-          <div
-            id="query-prompt-title"
-            className="font-display font-extrabold text-xl tracking-tight uppercase text-on-surface"
+        <div className="shrink-0 flex justify-between items-center border-b border-outline px-5 md:px-10 py-5 md:py-6">
+          <h2
+            id={titleId}
+            className="m-0 font-display font-extrabold text-xl tracking-tight uppercase text-on-surface"
           >
             Query {subject}
-          </div>
+          </h2>
           <Tooltip contents content="Close">
             <button
               type="button"
@@ -98,7 +100,7 @@ export const QueryPromptModal: React.FC<QueryPromptModalProps> = ({ navigation, 
         </div>
 
         {/* 5-column subgrid centers switches along the sidebar column axis, collapsing to stacked rows below 21rem. */}
-        <div className="@container/switches shrink-0 border-b border-outline px-10 py-5 overflow-hidden [scrollbar-gutter:stable]">
+        <div className="@container/switches shrink-0 border-b border-outline px-5 md:px-10 py-5 overflow-hidden [scrollbar-gutter:stable]">
         <div className="grid grid-cols-[minmax(0,1.25rem)_minmax(max-content,1fr)_max-content_minmax(0,1fr)_minmax(0,1.25rem)] items-center gap-y-3 @max-[21rem]/switches:flex @max-[21rem]/switches:flex-col @max-[21rem]/switches:items-stretch @max-[21rem]/switches:gap-y-4">
           <PromptChoice label="View" accessibleLabel="Results view" value={view} primary onChange={onViewChange} choices={RESULT_VIEWS} />
           {showsFocus(view) && <PromptChoice label="Focus" value={focus} choices={FOCUSES} onChange={onFocusChange} />}
@@ -110,17 +112,18 @@ export const QueryPromptModal: React.FC<QueryPromptModalProps> = ({ navigation, 
 
         <Sidebar embedded className="flex-1 min-h-0" />
 
-        <div className="shrink-0 border-t border-outline px-10 py-5 flex items-center justify-between gap-6 bg-surface">
-          <p className="text-xs leading-snug text-on-surface-variant">{view === 'statistics' ? LIST_CAUTION.institution : LIST_CAUTION[focus]}</p>
+        <div className="shrink-0 border-t border-outline px-5 md:px-10 py-5 flex flex-wrap items-center justify-between gap-4 md:gap-6 bg-surface">
+          <p className="min-w-0 flex-1 text-xs leading-snug text-on-surface-variant">{view === 'statistics' ? LIST_CAUTION.institution : LIST_CAUTION[focus]}</p>
           <button
             type="button"
             onClick={close}
-            className={`${CONTROL_FOCUS} bg-primary text-on-primary font-display font-bold text-xs tracking-wider uppercase inline-flex items-center justify-center h-9 pointer-coarse:h-[2.875rem] px-8 rounded-full cursor-pointer transition-all duration-300 ease-[var(--ease-spring)] shadow-interactive press-scale`}
+            className={`${CONTROL_FOCUS} ml-auto shrink-0 bg-primary text-on-primary font-display font-bold text-xs tracking-wider uppercase inline-flex items-center justify-center h-9 pointer-coarse:h-[2.875rem] px-8 rounded-full cursor-pointer transition-all duration-300 ease-[var(--ease-spring)] shadow-interactive press-scale`}
           >
             Query
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 };

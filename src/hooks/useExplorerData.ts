@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { MAX_COMPOUND_PARTS } from '../../shared/filterLimits';
 import { defaultMetric, defaultSort, readUrlState, resolveMetricForView, setLiveSearch, toSearch } from './urlState';
 import type { Figure } from '../components/Statistics/figureConfig';
 import { syncDetailCacheGeneration } from '../components/Rows/utils';
@@ -14,7 +15,9 @@ import {
   filterThresholdedEntries,
   filterValues,
   matchesSearch,
+  normalizePaperQuery,
   selectNetworkEntries,
+  snapToStep,
   thresholdCaps,
 } from './explorerFiltering';
 import type {
@@ -71,11 +74,32 @@ export function useExplorerData() {
   const [displayMode, setDisplayMode] = useState<DisplayMode>(initial.display);
   const [networkK, setNetworkK] = useState<number>(initial.k);
   const [networkLayoutChoice, setNetworkLayout] = useState<NetworkLayout>(initial.layout);
+  // The individual threshold is kept per view; the URL carries the current view's value.
+  const [instFacultyMin, setInstFacultyMin] = useState(initial.view === 'institution' ? initial.imin : 0.0);
+  const [resFacultyMin, setResFacultyMin] = useState(initial.view === 'researcher' ? initial.imin : 0.0);
+  const [institutionMinContribution, setInstitutionMinContribution] = useState(initial.view === 'institution' ? initial.inst : 0.0);
+  const [avgContributionMin, setAvgContributionMin] = useState(initial.view === 'institution' ? initial.avg : 0.0);
+  const facultyMinContribution = viewMode === 'institution' ? instFacultyMin : resFacultyMin;
+  const setFacultyMinContribution = useCallback((val: number | ((prev: number) => number)) => {
+    if (viewMode === 'institution') {
+      setInstFacultyMin(val);
+    } else {
+      setResFacultyMin(val);
+    }
+  }, [viewMode]);
+  const resetAllThresholds = useCallback(() => {
+    setInstFacultyMin(0);
+    setResFacultyMin(0);
+    setInstitutionMinContribution(0);
+    setAvgContributionMin(0);
+  }, []);
+
   const setMetricMode = useCallback((metric: MetricMode) => {
     if (metric === metricChoice) return;
     setMetricChoice(metric);
     setSortConfig(defaultSort(metric));
-  }, [metricChoice]);
+    resetAllThresholds();
+  }, [metricChoice, resetAllThresholds]);
   const setViewMode = useCallback((view: ViewMode) => {
     setViewModeRaw(view);
     const nextMetric = resolveMetricForView(view, metricChoice);
@@ -84,6 +108,9 @@ export function useExplorerData() {
   // Network requires a model. Keep the user's None choice for List while Network uses the focus default.
   const needsNetworkMetric = displayMode === 'network' && metricChoice === 'none';
   const metricMode = needsNetworkMetric ? defaultMetric(viewMode) : metricChoice;
+  useEffect(() => {
+    if (metricMode === 'none') resetAllThresholds();
+  }, [metricMode, resetAllThresholds]);
   const [attributionPulse, setAttributionPulse] = useState(0);
   useEffect(() => {
     if (needsNetworkMetric) setAttributionPulse(n => n + 1);
@@ -96,8 +123,10 @@ export function useExplorerData() {
   const sortedVenues = useMemo(() => [...selectedVenues].sort(), [selectedVenues]);
   const [topicMatch, setTopicMatch] = useState<FilterMatch>(initial.topicMatch);
   const [platformMatch, setPlatformMatch] = useState<FilterMatch>(initial.platformMatch);
-  // With fewer than two selected the choice means nothing, so the next selection starts from Any again.
-  useEffect(() => { if (selectedTopics.length < 2) setTopicMatch('any'); }, [selectedTopics.length]);
+  // Fewer than two selected (or more than the compound cap allows) falls back to Any.
+  useEffect(() => {
+    if (selectedTopics.length < 2 || selectedTopics.length > MAX_COMPOUND_PARTS) setTopicMatch('any');
+  }, [selectedTopics.length]);
   useEffect(() => { if (selectedPlatforms.length < 2) setPlatformMatch('any'); }, [selectedPlatforms.length]);
   // What every request sends: the server reads "a+b" as a paper having both.
   const topicFilter = useMemo(() => filterValues(selectedTopics, topicMatch), [selectedTopics, topicMatch]);
@@ -120,9 +149,13 @@ export function useExplorerData() {
     }
   }, [section, searchScope]);
   const nameQuery = searchScope === 'names' ? searchQuery : '';
-  const [paperQuery, setPaperQuery] = useState(() => (initial.scope === 'papers' && initial.q.trim().length >= 2 ? initial.q.trim() : ''));
+  const [paperQuery, setPaperQuery] = useState(() => {
+    const normalized = normalizePaperQuery(initial.q);
+    return initial.scope === 'papers' && normalized.length >= 2 ? normalized : '';
+  });
   useEffect(() => {
-    const next = searchScope === 'papers' && searchQuery.trim().length >= 2 ? searchQuery.trim() : '';
+    const normalized = normalizePaperQuery(searchQuery);
+    const next = searchScope === 'papers' && normalized.length >= 2 ? normalized : '';
     if (next === paperQuery) return;
     const t = window.setTimeout(() => setPaperQuery(next), next ? 400 : 0);
     return () => window.clearTimeout(t);
@@ -182,29 +215,20 @@ export function useExplorerData() {
     setSelectedLocations(prev => (prev.every(loc => loc === 'Unknown' || names.has(loc)) ? prev : prev.filter(loc => loc === 'Unknown' || names.has(loc))));
   }, [locationMapping]);
 
-  // The individual threshold is kept per view; the URL carries the current view's value.
-  const [instFacultyMin, setInstFacultyMin] = useState(initial.view === 'institution' ? initial.imin : 0.0);
-  const [resFacultyMin, setResFacultyMin] = useState(initial.view === 'researcher' ? initial.imin : 0.0);
-
-  const facultyMinContribution = viewMode === 'institution' ? instFacultyMin : resFacultyMin;
-  const setFacultyMinContribution = useCallback((val: number | ((prev: number) => number)) => {
-    if (viewMode === 'institution') {
-      setInstFacultyMin(val);
-    } else {
-      setResFacultyMin(val);
-    }
-  }, [viewMode]);
-
-  const [institutionMinContribution, setInstitutionMinContribution] = useState(initial.view === 'institution' ? initial.inst : 0.0);
-  const [avgContributionMin, setAvgContributionMin] = useState(initial.view === 'institution' ? initial.avg : 0.0);
+  const effectiveFacultyMin = metricMode === 'none' ? 0 : facultyMinContribution;
+  const effectiveInstitutionMin = metricMode === 'none' || viewMode !== 'institution' ? 0 : institutionMinContribution;
+  const effectiveAvgMin = metricMode === 'none' || viewMode !== 'institution' ? 0 : avgContributionMin;
 
   const hasThresholdFilter = section !== 'statistics' && metricMode !== 'none'
-    && (instFacultyMin > 0 || resFacultyMin > 0 || institutionMinContribution > 0 || avgContributionMin > 0);
+    && (effectiveFacultyMin > 0 || effectiveInstitutionMin > 0 || effectiveAvgMin > 0);
   const hasMetricFilter = section !== 'statistics' && metricChoice !== defaultMetric(viewMode);
 
   // Anything the user has narrowed (view, display, layout and network size are choices, not filters).
+  const isSearchFiltered = searchScope === 'papers'
+    ? normalizePaperQuery(searchQuery).length >= 2
+    : searchQuery.trim() !== '';
   const isFiltered =
-    searchQuery.trim() !== '' || selectedLocations.length > 0 || selectedTopics.length > 0 || selectedPlatforms.length > 0 ||
+    isSearchFiltered || selectedLocations.length > 0 || selectedTopics.length > 0 || selectedPlatforms.length > 0 ||
     selectedVenues.length > 0 || (yearsReady && (startYear !== yearMin || endYear !== yearMax)) ||
     hasThresholdFilter || hasMetricFilter;
   // How many kinds of filter are set, for the phone's Filters tab. The search is left out: it is always on screen.
@@ -220,6 +244,7 @@ export function useExplorerData() {
 
   const resetFilters = useCallback(() => {
     setSearchQuery('');
+    if (section !== 'statistics') setSearchScope('names');
     setSelectedLocations([]);
     setSelectedTopics([]);
     setSelectedPlatforms([]);
@@ -228,12 +253,10 @@ export function useExplorerData() {
     setSelectedVenues([]);
     setStartYear(yearMin ?? NaN);
     setEndYear(yearMax ?? NaN);
-    setInstFacultyMin(0);
-    setResFacultyMin(0);
-    setInstitutionMinContribution(0);
-    setAvgContributionMin(0);
+    resetAllThresholds();
     setMetricMode(defaultMetric(viewMode));
-  }, [yearMin, yearMax, viewMode, setMetricMode]);
+    setExpandedRows(new Set());
+  }, [section, yearMin, yearMax, viewMode, setMetricMode, resetAllThresholds]);
 
   const currentSearch = useMemo(() => {
     if (!yearsReady) return null;
@@ -243,14 +266,14 @@ export function useExplorerData() {
       metric: metricChoice,
       from: startYear, to: endYear,
       topics: selectedTopics, platforms: selectedPlatforms, topicMatch, platformMatch, venues: selectedVenues, locations: selectedLocations, q: searchQuery, scope: searchScope,
-      imin: viewMode === 'institution' ? instFacultyMin : resFacultyMin,
-      inst: viewMode === 'institution' ? institutionMinContribution : 0,
-      avg: viewMode === 'institution' ? avgContributionMin : 0,
+      imin: effectiveFacultyMin,
+      inst: effectiveInstitutionMin,
+      avg: effectiveAvgMin,
       sort: sortConfig,
     }, { min: yearMin!, max: yearMax! });
   }, [section, figures, viewMode, displayMode, networkLayoutChoice, networkK, metricChoice, startYear, endYear, selectedTopics, selectedPlatforms, topicMatch, platformMatch,
-      selectedVenues, selectedLocations, searchQuery, searchScope, instFacultyMin, resFacultyMin, institutionMinContribution,
-      avgContributionMin, sortConfig, yearsReady, yearMin, yearMax]);
+      selectedVenues, selectedLocations, searchQuery, searchScope, effectiveFacultyMin, effectiveInstitutionMin,
+      effectiveAvgMin, sortConfig, yearsReady, yearMin, yearMax]);
 
   // Keep Copy Link synced immediately while debouncing browser history replacement.
   setLiveSearch(currentSearch);
@@ -268,15 +291,18 @@ export function useExplorerData() {
   const [expandedRows, setExpandedRows] = useState<Set<string>>(new Set());
 
   useEffect(() => {
-    const { indvMax, instMax, avgMax } = thresholdCaps(viewMode, metricMode);
-    setFacultyMinContribution(value => Math.min(value, indvMax));
-    setInstitutionMinContribution(value => Math.min(value, instMax));
-    setAvgContributionMin(value => Math.min(value, avgMax));
+    if (metricMode === 'none') return;
+    const { indvMax, indvStep, instMax, instStep, avgMax, avgStep } = thresholdCaps(viewMode, metricMode);
+    setFacultyMinContribution(value => snapToStep(value, indvMax, indvStep));
+    if (viewMode === 'institution') {
+      setInstitutionMinContribution(value => snapToStep(value, instMax, instStep));
+      setAvgContributionMin(value => snapToStep(value, avgMax, avgStep));
+    }
   }, [metricMode, viewMode, setFacultyMinContribution]);
 
   // The opening view comes from a pre-built file (average and institutional thresholds are applied client-side).
   // Only institutions send the individual threshold to the server; researchers are thresholded in the browser.
-  const serverIndividualThreshold = viewMode === 'institution' ? facultyMinContribution : 0;
+  const serverIndividualThreshold = viewMode === 'institution' ? effectiveFacultyMin : 0;
   const isDefaultRequest = (individual: number) => !paperQuery &&
     startYear === yearMin && endYear === yearMax &&
     selectedTopics.length === 0 && selectedPlatforms.length === 0 && sortedVenues.length === 0 &&
@@ -349,12 +375,13 @@ export function useExplorerData() {
     () => (data?.entries
       ? filterThresholdedEntries(data.entries, {
           viewMode,
-          facultyMinContribution,
-          institutionMinContribution,
-          avgContributionMin,
+          metricMode,
+          facultyMinContribution: effectiveFacultyMin,
+          institutionMinContribution: effectiveInstitutionMin,
+          avgContributionMin: effectiveAvgMin,
         })
       : []),
-    [data, viewMode, facultyMinContribution, institutionMinContribution, avgContributionMin],
+    [data, viewMode, metricMode, effectiveFacultyMin, effectiveInstitutionMin, effectiveAvgMin],
   );
 
   // Location + threshold filters, but not search (Network view ghosts search misses instead of dropping them).
@@ -442,15 +469,15 @@ export function useExplorerData() {
     searchQuery, setSearchQuery,
     searchScope, setSearchScope, nameQuery, paperQuery,
     /** Topics mode: the text typed differs from the one the list was computed for (debounce pending). */
-    paperQueryPending: searchScope === 'papers' && (searchQuery.trim().length >= 2 ? searchQuery.trim() : '') !== paperQuery,
+    paperQueryPending: searchScope === 'papers' && (normalizePaperQuery(searchQuery).length >= 2 ? normalizePaperQuery(searchQuery) : '') !== paperQuery,
     selectedTopics, setSelectedTopics,
     selectedPlatforms, setSelectedPlatforms,
     topicMatch, setTopicMatch, platformMatch, setPlatformMatch, topicFilter, platformFilter,
     selectedVenues, setSelectedVenues,
     startYear, setStartYear,
     endYear, setEndYear,
-    facultyMinContribution, setFacultyMinContribution,
-    institutionMinContribution, setInstitutionMinContribution,
-    avgContributionMin, setAvgContributionMin,
+    facultyMinContribution: effectiveFacultyMin, setFacultyMinContribution,
+    institutionMinContribution: effectiveInstitutionMin, setInstitutionMinContribution,
+    avgContributionMin: effectiveAvgMin, setAvgContributionMin,
   };
 }
