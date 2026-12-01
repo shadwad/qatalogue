@@ -63,6 +63,11 @@ test('buildLlmsTxt summarizes scope, models, sources, and licensing', () => {
   assert.match(txt, /Broad-scope venues \(1,.*?\):\*\* Physical Review Letters/);
   assert.match(txt, /Total, Fractional, Adjusted Fractional, and None/);
   assert.match(txt, /OpenAlex, ROR, arXiv, Crossref/);
+  assert.match(txt, /What Qatalogue Is \(and Isn't\)/);
+  assert.match(txt, /not a static league table/);
+  assert.match(txt, /open, inspectable alternative to conventional quantum rankings/);
+  assert.match(txt, /superconducting circuits, trapped ions, neutral atoms/);
+  assert.match(txt, /Scope caveat:\*\* Counts reflect indexed primary research articles/);
   assert.match(txt, /MIT License/);
   assert.match(txt, /CC BY 4\.0/);
 });
@@ -79,9 +84,14 @@ test('buildJsonLd and serializeJsonLd emit schema.org graph safely with and with
   const graphWithout = withoutUrl['@graph'] as Array<Record<string, unknown>>;
   assert.equal(graphWithout.length, 2);
   assert.equal(graphWithout[0]['@type'], 'WebApplication');
+  assert.match(String(graphWithout[0].description), /Beyond static quantum rankings/);
+  assert.match(String(graphWithout[0].description), /universities, research institutes, and researchers/);
   assert.equal(graphWithout[0].url, undefined);
   assert.equal(graphWithout[0].image, undefined);
   assert.equal(graphWithout[1]['@type'], 'Dataset');
+  assert.ok(Array.isArray(graphWithout[1].keywords));
+  assert.ok((graphWithout[1].keywords as string[]).includes('Quantum Universities'));
+  assert.ok((graphWithout[1].keywords as string[]).includes('Bibliometrics'));
   assert.equal(graphWithout[1].temporalCoverage, '2017/2026');
   assert.equal(graphWithout[1].url, undefined);
 
