@@ -141,4 +141,4 @@ Run `make test`, `make lint`, and `npm run link-codes -- --check`.
 
 ## Author & Contact
 
-Built by [Shadnan Azwad Khan](https://orcid.org/0000-0003-2769-6856). For general inquiries, private data corrections, or profile suppression requests (for example after a name change), email [contact@qatalogue.org](mailto:contact@qatalogue.org).
+Built by [Shadnan Azwad Khan](https://shadwad.github.io). For general inquiries, private data corrections, or profile suppression requests (for example after a name change), email [contact@qatalogue.org](mailto:contact@qatalogue.org).
