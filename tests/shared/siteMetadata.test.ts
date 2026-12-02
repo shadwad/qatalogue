@@ -63,6 +63,7 @@ test('buildLlmsTxt summarizes scope, models, sources, and licensing', () => {
   assert.match(txt, /Broad-scope venues \(1,.*?\):\*\* Physical Review Letters/);
   assert.match(txt, /Total, Fractional, Adjusted Fractional, and None/);
   assert.match(txt, /OpenAlex, ROR, arXiv, Crossref/);
+  assert.match(txt, /Creator:\*\* Shadnan Azwad Khan \(https:\/\/shadwad\.github\.io\)/);
   assert.match(txt, /MIT License/);
   assert.match(txt, /CC BY 4\.0/);
 });
@@ -79,6 +80,12 @@ test('buildJsonLd and serializeJsonLd emit schema.org graph safely with and with
   const graphWithout = withoutUrl['@graph'] as Array<Record<string, unknown>>;
   assert.equal(graphWithout.length, 2);
   assert.equal(graphWithout[0]['@type'], 'WebApplication');
+  assert.deepEqual(graphWithout[0].creator, {
+    '@type': 'Person',
+    name: 'Shadnan Azwad Khan',
+    url: 'https://shadwad.github.io',
+    sameAs: 'https://orcid.org/0000-0003-2769-6856',
+  });
   assert.equal(graphWithout[0].url, undefined);
   assert.equal(graphWithout[0].image, undefined);
   assert.equal(graphWithout[1]['@type'], 'Dataset');
@@ -96,6 +103,11 @@ test('buildJsonLd and serializeJsonLd emit schema.org graph safely with and with
   });
   const graphWith = withUrl['@graph'] as Array<Record<string, unknown>>;
   assert.equal(graphWith[0].url, 'https://qatalogue.org/');
+  assert.deepEqual(graphWith[0].creator, {
+    '@type': 'Person',
+    name: 'Test <Author>',
+    url: 'https://shadwad.github.io',
+  });
   assert.equal(graphWith[0].image, 'https://qatalogue.org/social-preview.png');
   assert.equal(graphWith[1].url, 'https://qatalogue.org/');
 
