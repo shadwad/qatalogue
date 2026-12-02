@@ -3,7 +3,7 @@ export const PROJECT = {
   name: 'Qatalogue',
   description: 'an open bibliometric explorer for quantum information science and technology',
   creator: 'Shadnan Azwad Khan',
-  creatorUrl: 'https://orcid.org/0000-0003-2769-6856',
+  creatorUrl: 'https://shadwad.github.io',
   /** Default public repository URL. */
   repositoryUrl: 'https://github.com/shadwad/qatalogue',
 } as const;

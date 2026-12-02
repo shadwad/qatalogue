@@ -15,10 +15,12 @@ export interface SiteMetadataInput {
   repositoryUrl?: string;
   creatorName?: string;
   creatorUrl?: string;
+  creatorSameAs?: string;
 }
 
 const DEFAULT_CREATOR_NAME = 'Shadnan Azwad Khan';
-const DEFAULT_CREATOR_URL = 'https://orcid.org/0000-0003-2769-6856';
+const DEFAULT_CREATOR_URL = 'https://shadwad.github.io';
+const DEFAULT_CREATOR_SAME_AS = 'https://orcid.org/0000-0003-2769-6856';
 const DEFAULT_REPOSITORY_URL = 'https://github.com/shadwad/qatalogue';
 
 /** Trim whitespace and trailing slashes from a configured site URL. */
@@ -168,6 +170,8 @@ export function buildJsonLd(input: SiteMetadataInput): Record<string, unknown> {
   const repoUrl = normalizeSiteUrl(input.repositoryUrl ?? '') || DEFAULT_REPOSITORY_URL;
   const creatorName = (input.creatorName ?? '').trim() || DEFAULT_CREATOR_NAME;
   const creatorUrl = (input.creatorUrl ?? '').trim() || DEFAULT_CREATOR_URL;
+  const creatorSameAs = (input.creatorSameAs ?? '').trim()
+    || (creatorName === DEFAULT_CREATOR_NAME && !input.creatorUrl?.trim() ? DEFAULT_CREATOR_SAME_AS : '');
   const yearRange = formatYearRange(input.yearStart, input.yearEnd);
 
   const creator: Record<string, unknown> = {
@@ -175,7 +179,10 @@ export function buildJsonLd(input: SiteMetadataInput): Record<string, unknown> {
     name: creatorName,
   };
   if (creatorUrl) {
-    creator.sameAs = creatorUrl;
+    creator.url = creatorUrl;
+  }
+  if (creatorSameAs) {
+    creator.sameAs = creatorSameAs;
   }
 
   const venuePart = input.venues.length > 0 ? ` across ${input.venues.length} venues` : '';
